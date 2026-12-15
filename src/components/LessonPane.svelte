@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { LessonConfig, SideQuestId } from '../data/lessons';
   import { highlightRolePython } from '../lib/highlighter';
+  import { renderDisplayMath, renderMathText } from '../lib/mathRender';
 
   interface Props {
     lesson: LessonConfig;
@@ -41,29 +42,30 @@
       <span class="lesson-badge">Lesson {lesson.num} / {totalLessons}</span>
       <span class="lesson-time">~{lesson.estMins} min</span>
     </div>
-    <h1 class="lesson-title">{lesson.title.replace(/^Lesson \d+:\s*/, '')}</h1>
+    <h1 class="lesson-title">{@html renderMathText(lesson.title.replace(/^Lesson \d+:\s*/, ''))}</h1>
   </div>
 
   <div class="lesson-scroll">
-    {#if lesson.welcome}
-      <div class="welcome-card">
-        <span class="card-kicker">Start Here</span>
-        <p>{lesson.welcome}</p>
-      </div>
-    {/if}
-
     <section class="objective-card" aria-label="Objective">
       <div class="card-kicker obj-kicker">Objective</div>
-      <p class="obj-text">{lesson.objective}</p>
+      <p class="obj-text">{@html renderMathText(lesson.objective)}</p>
+    </section>
+
+    <section class="math-card" aria-label="Math equation">
+      <div class="card-kicker math-kicker">Math</div>
+      <div class="math-display">{@html renderDisplayMath(lesson.math)}</div>
     </section>
 
     <div class="sections-stack">
       {#each lesson.sections as sec}
         <section class="exp-section">
           {#if sec.heading}
-            <h2 class="exp-heading">{sec.heading}</h2>
+            <h2 class="exp-heading">{@html renderMathText(sec.heading)}</h2>
           {/if}
-          <p class="exp-body">{sec.body}</p>
+          <p class="exp-body">{@html renderMathText(sec.body)}</p>
+          {#if sec.math}
+            <div class="math-display">{@html renderDisplayMath(sec.math)}</div>
+          {/if}
           {#if sec.code}
             <pre class="exp-code"><code>{@html highlightRolePython(sec.code)}</code></pre>
           {/if}
@@ -83,14 +85,14 @@
         {#each taskResults as task}
           <li class="task-item" class:task-done={task.done}>
             <span class="task-check" aria-hidden="true">{task.done ? '✓' : ''}</span>
-            <span class="task-label">{task.label}</span>
+            <span class="task-label">{@html renderMathText(task.label)}</span>
           </li>
         {/each}
       </ul>
 
       {#if !allTasksDone}
         <div class="task-hint-row">
-          <span class="hint-text">Type directly in the editor or</span>
+          <span class="hint-text">Finish TODOs or</span>
           <button type="button" class="inline-cheat-btn" onclick={onCheat}>Load Cheat Code</button>
         </div>
       {/if}
@@ -128,7 +130,6 @@
     display: flex;
     flex-direction: column;
     background: var(--pc-chrome);
-    border-right: 1px solid var(--pc-border);
     min-width: 0;
     min-height: 0;
     height: 100%;
@@ -136,7 +137,7 @@
   }
 
   .lesson-top {
-    padding: 12px 16px 10px;
+    padding: 11px 14px 9px;
     border-bottom: 1px solid var(--pc-border);
     background: #26282c;
     flex-shrink: 0;
@@ -147,7 +148,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 5px;
+    margin-bottom: 4px;
   }
 
   .lesson-badge {
@@ -169,7 +170,7 @@
 
   .lesson-title {
     margin: 0;
-    font-size: 15.5px;
+    font-size: 15px;
     font-weight: 700;
     line-height: 1.3;
     color: #dfe1e5;
@@ -178,31 +179,40 @@
   .lesson-scroll {
     flex: 1;
     overflow-y: auto;
-    padding: 14px 16px 18px;
+    padding: 12px 14px 16px;
     display: flex;
     flex-direction: column;
-    gap: 13px;
-  }
-
-  .welcome-card {
-    padding: 10px 12px;
-    border-radius: 6px;
-    background: rgba(86, 168, 245, 0.08);
-    border: 1px solid rgba(86, 168, 245, 0.28);
-  }
-
-  .welcome-card p {
-    margin: 4px 0 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: #dfe1e5;
+    gap: 11px;
   }
 
   .objective-card {
-    padding: 10px 12px;
+    padding: 9px 11px;
     border-radius: 6px;
     background: rgba(106, 171, 115, 0.09);
     border: 1px solid rgba(106, 171, 115, 0.34);
+  }
+
+  .math-card {
+    padding: 9px 11px;
+    border-radius: 6px;
+    background: rgba(86, 168, 245, 0.08);
+    border: 1px solid rgba(86, 168, 245, 0.3);
+  }
+
+  .math-kicker {
+    color: #56a8f5;
+  }
+
+  .math-display {
+    margin-top: 4px;
+    padding: 4px 6px;
+    overflow-x: auto;
+    color: #dfe1e5;
+    font-size: 13.5px;
+  }
+
+  .math-display :global(.katex-display) {
+    margin: 0.25em 0;
   }
 
   .card-kicker {
@@ -220,7 +230,7 @@
 
   .obj-text {
     margin: 4px 0 0;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     line-height: 1.45;
     color: #dfe1e5;
@@ -229,13 +239,13 @@
   .sections-stack {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
   .exp-section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
   }
 
   .exp-heading {
@@ -247,26 +257,36 @@
 
   .exp-body {
     margin: 0;
-    font-size: 13px;
-    line-height: 1.55;
+    font-size: 12.8px;
+    line-height: 1.5;
     color: #c2c5cc;
+  }
+
+  :global(.inline-code) {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    padding: 1px 4px;
+    border-radius: 3px;
+    color: #dfe1e5;
   }
 
   .exp-code {
     margin: 2px 0 0;
-    padding: 9px 11px;
+    padding: 8px 10px;
     border-radius: 6px;
     background: var(--pc-editor);
     border: 1px solid var(--pc-border);
     font-family: var(--font-mono);
-    font-size: 12.2px;
-    line-height: 1.5;
+    font-size: 12px;
+    line-height: 1.45;
     overflow-x: auto;
     color: var(--pc-text);
   }
 
   .tasks-card {
-    padding: 11px 12px;
+    padding: 10px 11px;
     border-radius: 6px;
     background: #212327;
     border: 1px solid var(--pc-border);
@@ -276,7 +296,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 9px;
+    margin-bottom: 8px;
   }
 
   .tasks-progress {
@@ -296,14 +316,14 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 6px;
   }
 
   .task-item {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: 12.8px;
+    font-size: 12.5px;
     line-height: 1.4;
     color: #c2c5cc;
   }
@@ -334,8 +354,8 @@
   }
 
   .task-hint-row {
-    margin-top: 10px;
-    padding-top: 8px;
+    margin-top: 8px;
+    padding-top: 7px;
     border-top: 1px dashed var(--pc-border);
     display: flex;
     align-items: center;
@@ -368,12 +388,12 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 9px 11px;
+    padding: 8px 10px;
     border-radius: 6px;
     background: rgba(42, 172, 184, 0.08);
     border: 1px solid rgba(42, 172, 184, 0.3);
     color: #dfe1e5;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     text-align: left;
@@ -408,7 +428,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
+    padding: 9px 14px;
     border-top: 1px solid var(--pc-border);
     background: #26282c;
     flex-shrink: 0;

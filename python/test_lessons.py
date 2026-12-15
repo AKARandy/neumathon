@@ -44,19 +44,19 @@ def test_lesson_04_backprop_gd():
 
 def test_lesson_05_relu():
     out = run_lesson("lesson_05_relu.py")
-    assert "x=-2.0 -> z=-4.0 -> ReLU=0.0" in out
-    assert "x=+2.0 -> z=+4.0 -> ReLU=4.0" in out
+    assert "x=-2.0 -> z=-4.0 -> y_pred=0.0" in out
+    assert "x=+2.0 -> z=+4.0 -> y_pred=4.0" in out
 
 
 def test_lesson_06_bias():
     out = run_lesson("lesson_06_bias.py")
-    assert "x=+0.5 -> z=+0.0 -> ReLU=0.0" in out
-    assert "x=+3.0 -> z=+5.0 -> ReLU=5.0" in out
+    assert "x=+0.5 -> z=+0.0 -> y_pred=0.0" in out
+    assert "x=+3.0 -> z=+5.0 -> y_pred=5.0" in out
 
 
 def test_lesson_07_more_neurons():
     out = run_lesson("lesson_07_more_neurons.py")
-    assert "outputs = [1.7, 1.4, 0.0]" in out
+    assert "a1 = [1.7, 1.4, 0.0]" in out
 
 
 def test_lesson_08_more_layers():
@@ -66,8 +66,11 @@ def test_lesson_08_more_layers():
 
 
 def test_lesson_09_matrices():
-    out = run_lesson("lesson_09_matrices.py")
-    assert "z1 = [[-0.7, -2.2], [0.5, -0.4], [0.9, 0.2], [1.7, 1.4]]" in out
+    lines = run_lesson("lesson_09_matrices.py").strip().splitlines()
+    assert lines[0] == "[-0.7, -2.2]"
+    assert lines[1] == "[0.5, -0.4]"
+    assert lines[2] == "[0.9, 0.2]"
+    assert lines[3] == "[1.7, 1.4]"
 
 
 def test_lesson_10_backprop_2layer():
@@ -81,3 +84,4 @@ def test_lesson_11_working_mlp():
     out = run_lesson("lesson_11_working_mlp.py")
     ep_line = [ln for ln in out.splitlines() if "epoch 1200" in ln][0]
     assert float(ep_line.split("loss=")[1]) < 0.008
+    assert "y_true=" in out and "y_pred=" in out

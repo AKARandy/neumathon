@@ -5,6 +5,7 @@
     ParsedNetwork,
     RandomStepState,
   } from '../lib/codeParser';
+  import { renderInlineMath } from '../lib/mathRender';
 
   interface Props {
     parsed: ParsedNetwork;
@@ -45,14 +46,12 @@
   };
 
   $effect(() => {
-    // Cleanup timer when switching lessons/modes
     const _m = parsed.mode;
     return () => stopPlay();
   });
 
   const fmt = (v: number, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '?');
 
-  // Coordinate mapper for 1-neuron Loss Bowl (Lessons 3 & 4)
   const wMin = -0.5;
   const wMax = 6.5;
   const maxLossY = 36;
@@ -72,14 +71,14 @@
   {@const rt = parsed.scalars.y_true ?? 6.0}
   {@const curvePts = Array.from({ length: 40 }, (_, i) => {
     const wv = wMin + (i / 39) * (wMax - wMin);
-    const lv = (wv * rx - rt) ** 2;
+    const lv = (rx * wv - rt) ** 2;
     return `${mapX(wv).toFixed(1)},${mapY(lv).toFixed(1)}`;
   }).join(' ')}
 
   <div class="bp-shell">
     <div class="bp-hdr">
       <span class="bp-title">Random Nudging · Efficiency Reality Check</span>
-      <span class="waste-badge">Total in 100 tries: {totalKept} kept · {totalWasted} wasted ({totalWasted}%!)</span>
+      <span class="waste-badge">100 tries: {totalKept} kept · {totalWasted} wasted ({totalWasted}%)</span>
     </div>
 
     <div class="bp-grid">
@@ -94,31 +93,27 @@
 
         <div class="stat-duo">
           <div class="stat-box good">
-            <span class="stat-k">Kept (helpful)</span>
+            <span class="stat-k">Kept</span>
             <span class="stat-v">{keptSoFar}</span>
           </div>
           <div class="stat-box bad">
-            <span class="stat-k">Wasted (blind guesses)</span>
+            <span class="stat-k">Wasted</span>
             <span class="stat-v">{wastedSoFar}</span>
           </div>
         </div>
 
         <div class="try-log" class:kept={cur.kept}>
-          <div>Try <code>w_try = {fmt(cur.w_try, 3)}</code> -> <code>loss_try = {fmt(cur.loss_try, 4)}</code></div>
+          <div><code>w_try = {fmt(cur.w_try, 3)}</code> -> <code>loss_try = {fmt(cur.loss_try, 4)}</code></div>
           <div class="try-verdict">
             {cur.kept
-              ? `✓ Smaller than ${fmt(cur.loss, 4)} — kept!`
-              : `✕ Worse than ${fmt(cur.loss, 4)} — thrown in the trash!`}
+              ? `✓ Lower than ${fmt(cur.loss, 4)} — kept`
+              : `✕ Worse than ${fmt(cur.loss, 4)} — wasted`}
           </div>
         </div>
-
-        <p class="ineff-note">
-          Why this fails in real networks: random guessing has zero clue which sign lowers error. With 1 weight you burn ~85–90% of tries; with 1,000 weights it basically never lands.
-        </p>
       </div>
 
       <div class="bp-card chart-card">
-        <div class="chart-caption">Loss Bowl: blind tries vs target</div>
+        <div class="chart-caption">Loss = (x·w - y_true)²</div>
         <svg viewBox="0 0 280 144" class="bowl-svg" role="img" aria-label="Random nudge guesses on loss curve">
           <line x1="24" y1="126" x2="260" y2="126" stroke="#393B40" stroke-width="1" />
           <polyline points={curvePts} fill="none" stroke="#56A8F5" stroke-width="1.8" opacity="0.55" />
@@ -145,22 +140,26 @@
   {@const bt = parsed.scalars.y_true ?? 6.0}
   {@const curvePts = Array.from({ length: 42 }, (_, i) => {
     const wv = wMin + (i / 41) * (wMax - wMin);
-    const lv = (wv * bx - bt) ** 2;
+    const lv = (bx * wv - bt) ** 2;
     return `${mapX(wv).toFixed(1)},${mapY(lv).toFixed(1)}`;
   }).join(' ')}
   {@const cx = mapX(cur.w)}
   {@const cy = mapY(cur.loss)}
   {@const nx = mapX(cur.w_next)}
-  {@const ny = mapY((cur.w_next * bx - bt) ** 2)}
+  {@const ny = mapY((bx * cur.w_next - bt) ** 2)}
 
   <div class="bp-shell">
     <div class="bp-hdr">
-      <span class="bp-title">Math Focus · Chain Rule + Gradient Descent (1 Neuron)</span>
+      <span class="bp-title">Math Focus · Chain Rule + Gradient Descent</span>
       {#if parsed.uphillSign}
-        <span class="warn-badge">⚠ + lr * dw walks UPHILL! Use w - lr * dw</span>
+        <span class="warn-badge">⚠ + lr * dw goes UPHILL! Use w - lr * dw</span>
       {:else}
-        <span class="lr-badge">lr = {parsed.scalars.lr} · Zero wasted guesses</span>
+        <span class="lr-badge">lr = {parsed.scalars.lr}</span>
       {/if}
+    </div>
+
+    <div class="eq-strip">
+      {@html renderInlineMath('\\frac{\\partial L}{\\partial w} = 2(\\hat{y} - y)\\, x,\\qquad w \\leftarrow w - \\eta \\frac{\\partial L}{\\partial w}')}
     </div>
 
     <div class="bp-grid">
@@ -174,9 +173,9 @@
         </div>
 
         <div class="math-lines">
-          <div class="m-row"><span>1. Forward:</span> <code>y_pred = {cur.w.toFixed(3)} * {bx.toFixed(1)} = <strong class="tok-output">{cur.y_pred.toFixed(3)}</strong></code></div>
+          <div class="m-row"><span>1. Forward:</span> <code>y_pred = {bx.toFixed(1)} * {cur.w.toFixed(3)} = <strong class="tok-output">{cur.y_pred.toFixed(3)}</strong></code></div>
           <div class="m-row"><span>2. Loss:</span> <code>loss = ({cur.y_pred.toFixed(2)} - {bt.toFixed(1)})² = <strong class="tok-loss">{cur.loss.toFixed(4)}</strong></code></div>
-          <div class="m-row"><span>3. End slope:</span> <code>dloss_dy = 2*(y_pred - y_true) = <strong class="tok-loss">{cur.dloss_dy.toFixed(2)}</strong></code></div>
+          <div class="m-row"><span>3. End slope:</span> <code>dloss_dy = <strong class="tok-loss">{cur.dloss_dy.toFixed(2)}</strong></code></div>
           <div class="m-row"><span>4. Chain rule:</span> <code>dw = dloss_dy * x = <strong class="tok-loss">{cur.dw >= 0 ? '+' : ''}{cur.dw.toFixed(2)}</strong></code></div>
           <div class="m-row hl">
             <span>5. GD step:</span>
@@ -186,15 +185,11 @@
       </div>
 
       <div class="bp-card chart-card">
-        <div class="chart-caption">Loss = (w·x - y_true)² · Tangent slope dw</div>
+        <div class="chart-caption">Loss = (x·w - y_true)²</div>
         <svg viewBox="0 0 280 144" class="bowl-svg" role="img" aria-label="Gradient descent parabola">
           <line x1="24" y1="126" x2="260" y2="126" stroke="#393B40" stroke-width="1" />
           <polyline points={curvePts} fill="none" stroke="#56A8F5" stroke-width="2" />
-
-          <!-- Optimal target weight -->
           <line x1={mapX(bt / (bx || 1))} y1="18" x2={mapX(bt / (bx || 1))} y2="126" stroke="#6AAB73" stroke-dasharray="3 3" stroke-width="1" opacity="0.55" />
-
-          <!-- Step arrow to w_next -->
           <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="#6AAB73" stroke-width="2" stroke-dasharray="3 2" />
           <circle cx={cx} cy={cy} r="5.5" fill="#F75464" stroke="#1E1F22" stroke-width="1.5" />
           <circle cx={nx} cy={ny} r="4" fill="#6AAB73" />
@@ -219,8 +214,12 @@
 
   <div class="bp-shell">
     <div class="bp-hdr">
-      <span class="bp-title">Math Focus · 2-Layer Chain Rule (Output → ReLU → Hidden)</span>
+      <span class="bp-title">Math Focus · 2-Layer Chain Rule</span>
       <span class="lr-badge">Step {cur.step} · loss = {cur.loss.toFixed(4)}</span>
+    </div>
+
+    <div class="eq-strip">
+      {@html renderInlineMath('\\frac{\\partial L}{\\partial w_{1,j}} = \\frac{\\partial L}{\\partial \\hat{y}}\\, w_{2,j}\\, \\mathbf{1}[z_{1,j} > 0]\\, x')}
     </div>
 
     <div class="bp-grid">
@@ -243,17 +242,17 @@
           </div>
           <div class="m-row">
             <span>ReLU gate:</span>
-            <code>dz1 = [{cur.dz1.map((v) => v.toFixed(2)).join(', ')}] {cur.z1.some((z) => z <= 0) ? '(muted ≤0 neuron!)' : '(both active)'}</code>
+            <code>dz1 = [{cur.dz1.map((v) => v.toFixed(2)).join(', ')}] {cur.z1.some((z) => z <= 0) ? '(muted ≤0)' : '(active)'}</code>
           </div>
           <div class="m-row hl">
             <span>Layer 1 grad:</span>
-            <code>dw1 = [<strong class="tok-loss">{cur.dw1.map((v) => v.toFixed(2)).join(', ')}</strong>] | db1 = [{cur.db1.map((v) => v.toFixed(2)).join(', ')}]</code>
+            <code>dw1 = [<strong class="tok-loss">{cur.dw1.map((v) => v.toFixed(2)).join(', ')}</strong>]</code>
           </div>
         </div>
       </div>
 
       <div class="bp-card chart-card">
-        <div class="chart-caption">Loss across 20 gradient steps</div>
+        <div class="chart-caption">Loss across 20 steps</div>
         <svg viewBox="0 0 280 112" class="bowl-svg" role="img" aria-label="2-layer training loss curve">
           <line x1="22" y1="92" x2="258" y2="92" stroke="#393B40" stroke-width="1" />
           <polyline points={sparkPts} fill="none" stroke="#6AAB73" stroke-width="2" />
@@ -266,7 +265,7 @@
             stroke-width="1.5"
           />
           <text x="140" y="106" text-anchor="middle" class="axis-txt" fill="#868A91">
-            y_pred={cur.y_pred.toFixed(2)} -> target={(parsed.scalars.y_true ?? 2.0).toFixed(1)}
+            y_pred={cur.y_pred.toFixed(2)} -> y_true={(parsed.scalars.y_true ?? 2.0).toFixed(1)}
           </text>
         </svg>
       </div>
@@ -286,7 +285,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     flex-wrap: wrap;
   }
 
@@ -294,6 +293,17 @@
     font-size: 12.5px;
     font-weight: 600;
     color: var(--pc-text);
+  }
+
+  .eq-strip {
+    margin-bottom: 9px;
+    padding: 6px 10px;
+    border-radius: 5px;
+    background: rgba(86, 168, 245, 0.08);
+    border: 1px solid rgba(86, 168, 245, 0.25);
+    color: #dfe1e5;
+    font-size: 12.5px;
+    overflow-x: auto;
   }
 
   .waste-badge,
@@ -413,7 +423,6 @@
     background: rgba(247, 84, 100, 0.08);
     border-left: 3px solid #f75464;
     color: var(--pc-text);
-    margin-bottom: 7px;
   }
 
   .try-log.kept {
@@ -424,13 +433,6 @@
   .try-verdict {
     margin-top: 2px;
     color: var(--pc-muted);
-  }
-
-  .ineff-note {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.4;
-    color: #f2a1a8;
   }
 
   .math-lines {

@@ -19,74 +19,94 @@ export const SIDE_QUESTS: Record<SideQuestId, SideQuestData> = {
   calculus: {
     id: 'calculus',
     badge: 'SQ 1 · Calculus',
-    title: '60-Second Derivatives & Chain Rule',
-    tldr: 'A derivative is just sensitivity: nudge w by a tiny bit, how much does loss move? Chain rule multiplies those ratios from end to start.',
+    title: 'Derivatives & Chain Rule',
+    tldr: 'A derivative measures local sensitivity: $\\frac{\\partial L}{\\partial w} = \\frac{\\partial L}{\\partial \\hat{y}} \\cdot \\frac{\\partial \\hat{y}}{\\partial w}$. Subtracting $\\eta \\frac{\\partial L}{\\partial w}$ moves strictly downhill.',
     sections: [
       {
-        heading: 'Why slope tells you direction + step size',
-        body: 'If dL/dw = -20, nudging w up by +0.01 drops loss by roughly -20 * 0.01 = -0.20. Negative slope = push w up; positive slope = push w down. Subtracting lr * dw always moves downhill.',
-        formula: 'dL/dw ≈ (loss(w + h) - loss(w)) / h   for tiny h',
+        heading: 'Slope gives direction & step size',
+        body: 'If $\\frac{\\partial L}{\\partial w} = -20$, nudging $w$ by $+0.01$ changes $L$ by roughly $-0.20$.',
+        formula: '\\frac{\\partial L}{\\partial w} = \\lim_{h \\to 0} \\frac{L(w + h) - L(w)}{h}',
       },
       {
-        heading: 'The only 3 rules used here',
-        body: 'Slope of w * x w.r.t. w is x. Slope of u^2 w.r.t. u is 2u. Slope of u + b w.r.t. b is 1.',
-        formula: 'd/dw(w*x) = x   |   d/du(u^2) = 2u   |   d/db(w*x + b) = 1',
-        code: `x, w, y_true = 2.0, 0.5, 6.0\nh = 1e-6\nnum = (((w + h)*x - y_true)**2 - (w*x - y_true)**2) / h\nexact = 2 * (w*x - y_true) * x\nprint(round(num, 4), exact)  # Both -20.0`,
+        heading: 'The 3 rules used in this course',
+        body: 'Power rule on squared error plus linear slope on $x w + b$:',
+        formula: '\\frac{\\partial}{\\partial w}(xw) = x, \\qquad \\frac{\\partial}{\\partial u}(u^2) = 2u, \\qquad \\frac{\\partial}{\\partial b}(xw + b) = 1',
+        code: `x, w, y_true = 2.0, 0.5, 6.0
+h = 1e-6
+approx = (((x*(w + h)) - y_true)**2 - ((x*w) - y_true)**2) / h
+exact = 2 * (x*w - y_true) * x
+print(round(approx, 4), exact)  # -20.0 -20.0`,
       },
     ],
   },
   activations: {
     id: 'activations',
     badge: 'SQ 2 · Activations',
-    title: 'Other Activations (Why We Picked ReLU)',
-    tldr: 'ReLU won because it has zero exponentials, never squashes positive gradients to zero, and its slope is literally 1 or 0.',
+    title: 'ReLU vs Sigmoid & Softmax',
+    tldr: 'ReLU avoids exponential math and has derivative $1$ for $z > 0$ and $0$ for $z \\le 0$, preventing vanishing gradients.',
     sections: [
       {
-        heading: 'Sigmoid & Tanh',
-        body: 'Sigmoid squashes numbers into (0, 1); Tanh squashes into (-1, 1). Both go super flat at the edges, making slopes near zero so deep layers learn slowly.',
-        formula: 'sigmoid(z) = 1 / (1 + e^-z)',
+        heading: 'Sigmoid & Tanh saturate',
+        body: 'Sigmoid squashes inputs to $(0, 1)$ and its slope peaks at $0.25$ before flattening to $0$ at both tails.',
+        formula: '\\sigma(z) = \\frac{1}{1 + e^{-z}}, \\qquad \\sigma\'(z) = \\sigma(z)(1 - \\sigma(z))',
       },
       {
-        heading: 'Softmax (Multi-Class)',
-        body: 'Turns raw scores into probabilities that add up to 1.0 when picking 1 class out of many. Subtract max(z) first so e^z does not overflow.',
-        code: `import numpy as np\nz = np.array([2.0, 1.0, 0.1])\nexp_z = np.exp(z - np.max(z))\nprobs = exp_z / np.sum(exp_z)`,
+        heading: 'Softmax (multi-class logits)',
+        body: 'Turns raw logits into probabilities summing to $1$. Subtracting $\\max(z)$ prevents overflow in $e^{z_i}$:',
+        formula: '\\text{softmax}(z)_i = \\frac{e^{z_i - \\max(z)}}{\\sum_k e^{z_k - \\max(z)}}',
+        code: `import math
+z = [2.0, 1.0, 0.1]
+m = max(z)
+exps = [math.exp(v - m) for v in z]
+probs = [round(e / sum(exps), 3) for e in exps]`,
       },
     ],
   },
   losses: {
     id: 'losses',
     badge: 'SQ 3 · Losses',
-    title: 'Other Loss Functions (Why MSE)',
-    tldr: 'Squared error fits continuous targets like sin(x) cleanly and its derivative is just 2 * (y_pred - y_true). Use Cross-Entropy when predicting class probabilities.',
+    title: 'MSE, MAE & Cross-Entropy',
+    tldr: 'MSE fits smooth continuous targets like $\\sin(x)$ with gradient $2(\\hat{y} - y)$. Use Cross-Entropy for class probabilities.',
     sections: [
       {
         heading: 'MSE vs MAE',
-        body: 'MSE squares errors so big misses get punished harder and the curve stays smooth at 0. MAE uses abs(y_pred - y_true) — gentler on outliers.',
-        formula: 'MSE = mean((y_pred - y_true)^2)   |   MAE = mean(|y_pred - y_true|)',
+        body: 'MSE squares residuals so outliers dominate and the minimum at $\\hat{y}=y$ stays smooth.',
+        formula: '\\text{MSE} = \\frac{1}{N}\\sum_{i=1}^N (\\hat{y}_i - y_i)^2, \\qquad \\text{MAE} = \\frac{1}{N}\\sum_{i=1}^N |\\hat{y}_i - y_i|',
       },
       {
-        heading: 'Cross-Entropy (Classification)',
-        body: 'Uses -log(p_correct). Confident and right gives ~0; confident and wrong blows up.',
-        code: `import math\nprint(round(-math.log(0.95), 3))  # 0.051\nprint(round(-math.log(0.05), 3))  # 2.996`,
+        heading: 'Cross-Entropy (classification)',
+        body: 'Penalizes confident wrong predictions logarithmically:',
+        formula: 'L_{\\text{CE}} = -\\log(p_{\\text{target}})',
+        code: `import math
+print(round(-math.log(0.95), 3))  # 0.051
+print(round(-math.log(0.05), 3))  # 2.996`,
       },
     ],
   },
   matrices: {
     id: 'matrices',
     badge: 'SQ 4 · Matrices',
-    title: '2D Lists, Shapes & Why Libraries Use NumPy',
-    tldr: 'A matrix is just a Python list of lists: outer length = rows (samples), inner length = columns (neurons). Production libraries use NumPy (@) only to run those exact nested loops in C/GPU hardware.',
+    title: '2D Lists, Shapes & Vectorization',
+    tldr: 'A matrix is a 2D list shaped $(N, D)$. Multiplying $(N, D) \\cdot (D, H) \\to (N, H)$ runs every dot product in one sweep.',
     sections: [
       {
-        heading: 'Plain Python Grid Layout',
-        body: 'In Lesson 9, X has 4 rows × 1 input column, and W1 has 1 input row × 2 neuron columns. Every row[0] * W1[0][col] + b1[0][col] evaluates one sample for one neuron circle.',
-        code: `X = [[-1.0], [0.5], [1.0], [2.0]]  # shape (4, 1)
-W1 = [[0.8, 1.2]]                 # shape (1, 2)`,
+        heading: 'Visual 2D list layout',
+        body: 'Format nested lists vertically so rows and columns line up spatially with the linear algebra:',
+        code: `X = [
+    [-1.0],
+    [ 0.5],
+    [ 1.0],
+    [ 2.0],
+]  # shape (4, 1)
+
+W1 = [
+    [0.8, 1.2],
+]  # shape (1, 2)`,
       },
       {
-        heading: 'Optional Speed Quest: NumPy @',
-        body: 'Pure Python loops explain 100% of the math. Once you train millions of numbers, rewriting those loops with NumPy X @ W1 + b1 gives identical numbers 100×–1000× faster via compiled C vectorization.',
-        formula: '(N, D) · (D, H) -> (N, H)  (same math, faster loop)',
+        heading: 'Why libraries use @',
+        body: 'C-backed libraries evaluate the exact same inner product loop without Python interpreter overhead:',
+        formula: '(X W_1)_{i,j} = \\sum_{k=0}^{D-1} X_{i,k} W_{1,k,j}',
       },
     ],
   },

@@ -54,7 +54,7 @@
     if (hoverInfo) return hoverInfo;
     if (parsed.mode === 'multi_list' && parsed.multiList) {
       const m = parsed.multiList;
-      return `x = ${fmt(m.x, 1)} -> [${m.outputs.map((o) => o.toFixed(2)).join(', ')}] (${m.weights.length} neurons)`;
+      return `x = ${fmt(m.x, 1)} -> a1 = [${m.a1.map((o) => o.toFixed(2)).join(', ')}] (${m.w1.length} neurons)`;
     }
     if (parsed.mode === 'two_layer_list' && parsed.twoLayer) {
       const t = parsed.twoLayer;
@@ -64,22 +64,24 @@
       return `a1 = [${t.a1.map((v) => v.toFixed(2)).join(', ')}] — add w2 to combine`;
     }
     if (parsed.mode === 'matrix' && parsed.matrix) {
-      const r = Math.min(selectedRow, parsed.matrix.X.length - 1);
-      const c = Math.min(selectedNeuron, parsed.matrix.W1.length - 1);
-      const xv = parsed.matrix.X[r] ?? 0;
-      const wv = parsed.matrix.W1[c] ?? 0;
-      const bv = parsed.matrix.b1[c] ?? 0;
-      const zv = parsed.matrix.z1[r]?.[c] ?? (xv * wv + bv);
-      return `Neuron h${c + 1} (row ${r}): ${xv.toFixed(1)} * ${wv.toFixed(1)} ${bv >= 0 ? '+' : '-'} ${Math.abs(bv).toFixed(1)} = ${zv.toFixed(2)}`;
+      const m = parsed.matrix;
+      const r = Math.min(selectedRow, m.X.length - 1);
+      const cols = m.W1[0]?.length ?? 1;
+      const c = Math.min(selectedNeuron, cols - 1);
+      const xv = m.X[r] ?? [0];
+      const wCol = m.W1.map((row) => row[c] ?? 0);
+      const bv = m.b1[c] ?? 0;
+      const zv = m.Z1[r]?.[c] ?? (xv.reduce((s, v, k) => s + v * (wCol[k] ?? 0), 0) + bv);
+      return `Z1[${r}][${c}]: [${xv.map((v) => v.toFixed(1)).join(',')}]·[${wCol.map((v) => v.toFixed(1)).join(',')}] ${bv >= 0 ? '+' : '-'} ${Math.abs(bv).toFixed(1)} = ${zv.toFixed(2)}`;
     }
     if (parsed.mode === 'backprop_2layer' && activeBackprop2) {
       return `Step ${activeBackprop2.step}: y_pred=${fmt(activeBackprop2.y_pred)} | loss=${fmt(activeBackprop2.loss, 3)} | dw1=[${activeBackprop2.dw1.map((v) => v.toFixed(2)).join(', ')}]`;
     }
     if (parsed.mode === 'mlp_sin') {
-      return `1 input → ${parsed.mlpSummary.H} pure-Python ReLU neurons → 1 sin(x) prediction`;
+      return `1 input → ${parsed.mlpSummary.H} pure-Python ReLU neurons → 1 Y_pred (sin(x))`;
     }
     if (parsed.mode === 'backprop' && activeBackprop) {
-      return `Step ${activeBackprop.step}: ${fmt(activeBackprop.w)} * ${fmt(liveX, 1)} = ${fmt(activeBackprop.y_pred)}  |  dw = ${activeBackprop.dw >= 0 ? '+' : ''}${fmt(activeBackprop.dw)}`;
+      return `Step ${activeBackprop.step}: ${fmt(liveX, 1)} * ${fmt(activeBackprop.w)} = ${fmt(activeBackprop.y_pred)}  |  dw = ${activeBackprop.dw >= 0 ? '+' : ''}${fmt(activeBackprop.dw)}`;
     }
     if (parsed.mode === 'random_nudge' && activeRandom) {
       return `Try #${activeRandom.step}: ${activeRandom.kept ? 'KEPT' : 'WASTED'} w_try=${fmt(activeRandom.w_try)} (loss ${fmt(activeRandom.loss_try)})`;
@@ -89,14 +91,15 @@
 
   const matrixNeurons = $derived.by(() => {
     if (!parsed.matrix) return [];
-    const total = parsed.matrix.W1.length;
+    const m = parsed.matrix;
+    const total = m.W1[0]?.length ?? 0;
     const cap = Math.min(total, 5);
-    const r = Math.min(selectedRow, parsed.matrix.X.length - 1);
-    const xv = parsed.matrix.X[r] ?? 0;
+    const r = Math.min(selectedRow, m.X.length - 1);
+    const xRow = m.X[r] ?? [0];
     return Array.from({ length: cap }, (_, c) => {
-      const wv = parsed.matrix!.W1[c] ?? 0;
-      const bv = parsed.matrix!.b1[c] ?? 0;
-      const zv = parsed.matrix!.z1[r]?.[c] ?? (xv * wv + bv);
+      const wv = m.W1[0]?.[c] ?? 0;
+      const bv = m.b1[c] ?? 0;
+      const zv = m.Z1[r]?.[c] ?? (xRow[0] * wv + bv);
       return { idx: c, wv, bv, zv };
     });
   });
@@ -120,13 +123,13 @@
     {#if parsed.mode === 'empty'}
       <div class="empty-prompt">
         <div class="empty-circle">?</div>
-        <p class="empty-title">Start typing in the editor (or hit <strong>Cheat</strong>)</p>
-        <p class="empty-sub">Circles and arrows appear live as you write variables.</p>
+        <p class="empty-title">Edit starter code (or hit <strong>Cheat</strong>)</p>
+        <p class="empty-sub">Nodes and wires update live as you code.</p>
       </div>
 
     {:else if parsed.mode === 'multi_list' && parsed.multiList}
       {@const m = parsed.multiList}
-      {@const count = m.weights.length}
+      {@const count = m.w1.length}
       {@const gapY = count <= 2 ? 88 : count === 3 ? 64 : count <= 5 ? 44 : 32}
       {@const startY = 122 - ((count - 1) * gapY) / 2}
       <svg viewBox="0 0 540 244" class="net-svg" role="img" aria-label="Single input multi-neuron list diagram">
@@ -140,7 +143,7 @@
           role="button"
           tabindex="0"
           class="node-g"
-          onmouseenter={() => (hoverInfo = `Input x = ${fmt(m.x, 1)} (shared by all ${count} neurons)`)}
+          onmouseenter={() => (hoverInfo = `Input x = ${fmt(m.x, 1)} -> all ${count} neurons`)}
           onmouseleave={() => (hoverInfo = null)}
         >
           <circle cx="104" cy="122" r="32" fill="#1E1F22" stroke="#56A8F5" stroke-width="2.8" />
@@ -148,29 +151,29 @@
           <text x="104" y="135" text-anchor="middle" class="node-v">{fmt(m.x, 1)}</text>
         </g>
 
-        {#each m.weights as wj, i}
+        {#each m.w1 as wj, i}
           {@const cy = startY + i * gapY}
-          {@const bj = m.biases[i] ?? 0}
-          {@const outj = m.outputs[i] ?? 0}
+          {@const bj = m.b1[i] ?? 0}
+          {@const outj = m.a1[i] ?? 0}
           {@const r = count > 4 ? 17 : count > 3 ? 21 : 26}
-          <line x1="138" y1="122" x2={346 - r} y2={cy} stroke="#CF8E6D" stroke-width="2" marker-end="url(#arr-ml)" />
+          <line x1="138" y1="122" x2={344 - r} y2={cy} stroke="#CF8E6D" stroke-width="2" marker-end="url(#arr-ml)" />
           <text x="234" y={(122 + cy) / 2 - 5} text-anchor="middle" class="edge-txt" fill="#CF8E6D">
-            w={wj.toFixed(1)}
+            w1[{i}]={wj.toFixed(1)}
           </text>
 
           <g
             role="button"
             tabindex="0"
             class="node-g"
-            onmouseenter={() => (hoverInfo = `h${i + 1}: ${fmt(m.x, 1)} * ${wj.toFixed(1)} ${bj >= 0 ? '+' : '-'} ${Math.abs(bj).toFixed(1)} -> ${outj.toFixed(2)}`)}
+            onmouseenter={() => (hoverInfo = `a1[${i}] = ${fmt(m.x, 1)}*${wj.toFixed(1)} ${bj >= 0 ? '+' : '-'} ${Math.abs(bj).toFixed(1)} -> ${outj.toFixed(2)}`)}
             onmouseleave={() => (hoverInfo = null)}
           >
             <circle cx="352" cy={cy} {r} fill="#1E1F22" stroke={outj > 0 ? '#6AAB73' : '#7A7E85'} stroke-width="2.4" />
-            <text x="352" y={cy - 2} text-anchor="middle" class="node-k" fill="#2AACB8">h{i + 1}</text>
+            <text x="352" y={cy - 2} text-anchor="middle" class="node-k" fill="#2AACB8">a1[{i}]</text>
             <text x="352" y={cy + 12} text-anchor="middle" class="node-v-sm">{outj.toFixed(2)}</text>
 
-            <rect x="386" y={cy - 10} width="54" height="20" rx="4" fill="#2B2D30" stroke="#2AACB8" stroke-width="1" />
-            <text x="413" y={cy + 4} text-anchor="middle" class="badge-txt" fill="#2AACB8">
+            <rect x="386" y={cy - 10} width="60" height="20" rx="4" fill="#2B2D30" stroke="#2AACB8" stroke-width="1" />
+            <text x="416" y={cy + 4} text-anchor="middle" class="badge-txt" fill="#2AACB8">
               b={bj >= 0 ? '+' : ''}{bj.toFixed(1)}
             </text>
           </g>
@@ -267,7 +270,6 @@
           </marker>
         </defs>
 
-        <!-- Top forward wires -->
         <line x1="94" y1="112" x2="174" y2="66" stroke="#7A7E85" stroke-width="2" marker-end="url(#arr-fwd2)" />
         <text x="128" y="76" text-anchor="middle" class="edge-txt" fill="#CF8E6D">{s.w1[0].toFixed(2)}</text>
 
@@ -282,7 +284,6 @@
 
         <line x1="388" y1="110" x2="454" y2="110" stroke="#7A7E85" stroke-width="2" marker-end="url(#arr-fwd2)" />
 
-        <!-- Coral-red BACKWARD wires -->
         <line x1="454" y1="132" x2="388" y2="132" stroke="#F75464" stroke-width="2.4" marker-end="url(#arr-bwd2)" />
         <text x="421" y="150" text-anchor="middle" class="edge-txt" fill="#F75464">dL={s.dloss_dy.toFixed(2)}</text>
 
@@ -294,7 +295,6 @@
         <line x1="174" y1="186" x2="94" y2="138" stroke="#F75464" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-bwd2)" />
         <text x="134" y="220" text-anchor="middle" class="edge-txt" fill="#F75464">dw1=[{s.dw1[0].toFixed(2)}, {s.dw1[1].toFixed(2)}]</text>
 
-        <!-- Circles -->
         <circle cx="64" cy="122" r="28" fill="#1E1F22" stroke="#56A8F5" stroke-width="2.6" />
         <text x="64" y="117" text-anchor="middle" class="node-k" fill="#56A8F5">x</text>
         <text x="64" y="134" text-anchor="middle" class="node-v-sm">{fmt(parsed.scalars.x ?? 1.5, 1)}</text>
@@ -321,8 +321,9 @@
       </svg>
 
     {:else if parsed.mode === 'matrix' && parsed.matrix}
-      {@const r = Math.min(selectedRow, parsed.matrix.X.length - 1)}
-      {@const xv = parsed.matrix.X[r] ?? 0}
+      {@const m = parsed.matrix}
+      {@const r = Math.min(selectedRow, m.X.length - 1)}
+      {@const xRow = m.X[r] ?? [0]}
       {@const nCount = matrixNeurons.length}
       {@const gapY = nCount <= 2 ? 96 : nCount === 3 ? 68 : 48}
       {@const startY = 120 - ((nCount - 1) * gapY) / 2}
@@ -333,15 +334,17 @@
           </marker>
         </defs>
 
-        <circle cx="120" cy="120" r="32" fill="#1E1F22" stroke="#56A8F5" stroke-width="2.8" />
-        <text x="120" y="115" text-anchor="middle" class="node-k" fill="#56A8F5">X[{r}][0]</text>
-        <text x="120" y="133" text-anchor="middle" class="node-v">{xv.toFixed(1)}</text>
+        <circle cx="120" cy="120" r="34" fill="#1E1F22" stroke="#56A8F5" stroke-width="2.8" />
+        <text x="120" y="115" text-anchor="middle" class="node-k" fill="#56A8F5">X[{r}]</text>
+        <text x="120" y="133" text-anchor="middle" class="node-v-sm">
+          {xRow.length === 1 ? xRow[0].toFixed(1) : `[${xRow.map((v) => v.toFixed(1)).join(',')}]`}
+        </text>
 
         {#each matrixNeurons as mn, i}
           {@const cy = startY + i * gapY}
           {@const active = mn.idx === selectedNeuron}
           <line
-            x1="154"
+            x1="156"
             y1="120"
             x2="342"
             y2={cy}
@@ -351,7 +354,7 @@
             marker-end="url(#arr-mat)"
           />
           <text x="248" y={(120 + cy) / 2 - 6} text-anchor="middle" class="edge-txt" fill="#CF8E6D">
-            {mn.wv.toFixed(1)}
+            W1[0][{mn.idx}]={mn.wv.toFixed(1)}
           </text>
 
           <g
@@ -376,7 +379,7 @@
               stroke-width={active ? 3 : 2}
             />
             <text x="374" y={cy - 3} text-anchor="middle" class="node-k" fill={active ? '#6AAB73' : '#2AACB8'}>
-              h{mn.idx + 1}
+              Z1[{r}][{mn.idx}]
             </text>
             <text x="374" y={cy + 13} text-anchor="middle" class="node-v-sm">{mn.zv.toFixed(2)}</text>
             <rect x="408" y={cy - 10} width="46" height="20" rx="4" fill="#2B2D30" stroke="#2AACB8" stroke-width="1" />
@@ -413,7 +416,7 @@
         <text x="360" y="64" text-anchor="middle" class="edge-txt" fill="#CF8E6D">w2[{H}]</text>
 
         <circle cx="90" cy="128" r="28" fill="#1E1F22" stroke="#56A8F5" stroke-width="2.6" />
-        <text x="90" y="124" text-anchor="middle" class="node-k" fill="#56A8F5">xs</text>
+        <text x="90" y="124" text-anchor="middle" class="node-k" fill="#56A8F5">X</text>
         <text x="90" y="140" text-anchor="middle" class="node-v-sm">{N} pts</text>
 
         {#each mlpPreviewIndices as idx, pos}
@@ -422,17 +425,16 @@
             <text x="270" y={cy + 5} text-anchor="middle" class="dots-txt" fill="#7A7E85">⋮ ({H - 3} more)</text>
           {:else}
             <circle cx="270" cy={cy} r="20" fill="#1E1F22" stroke="#2AACB8" stroke-width="2" />
-            <text x="270" y={cy + 4} text-anchor="middle" class="node-v-sm" fill="#6AAB73">h{idx + 1}</text>
+            <text x="270" y={cy + 4} text-anchor="middle" class="node-v-sm" fill="#6AAB73">a1[{idx}]</text>
           {/if}
         {/each}
 
         <circle cx="450" cy="128" r="28" fill="#1E1F22" stroke="#6AAB73" stroke-width="2.6" />
-        <text x="450" y="124" text-anchor="middle" class="node-k" fill="#6AAB73">preds</text>
+        <text x="450" y="124" text-anchor="middle" class="node-k" fill="#6AAB73">Y_pred</text>
         <text x="450" y="140" text-anchor="middle" class="node-v-sm">sin(x)</text>
       </svg>
 
     {:else}
-      <!-- SINGLE / LOSS / RANDOM / BACKPROP / RELU / BIAS CIRCLES -->
       {@const showBackprop = parsed.mode === 'backprop' && (parsed.has.dw || parsed.has.loss)}
       {@const hasLossNode = parsed.has.loss && (liveLoss !== null || lessonNum === 2 || lessonNum === 3 || lessonNum === 4)}
       {@const xPos = hasLossNode ? 90 : 115}
@@ -490,7 +492,7 @@
             role="button"
             tabindex="0"
             class="node-g"
-            onmouseenter={() => (hoverInfo = `y_pred = ${fmt(liveW)} * ${fmt(liveX, 1)} = ${fmt(liveOut)}`)}
+            onmouseenter={() => (hoverInfo = `y_pred = ${fmt(liveX, 1)} * ${fmt(liveW)} = ${fmt(liveOut)}`)}
             onmouseleave={() => (hoverInfo = null)}
           >
             <circle cx={outPos} cy="120" r="32" fill="#1E1F22" stroke="#6AAB73" stroke-width="2.8" />
@@ -510,7 +512,6 @@
             <text x={lossPos} y="135" text-anchor="middle" class="node-v">{fmt(liveLoss)}</text>
           </g>
         {:else}
-          <!-- Pure 1-neuron spawn flow (Lesson 1 has NO bias badge: x -> neuron(w) -> y_pred) -->
           {#if parsed.has.w || parsed.has.b || parsed.has.output}
             <line x1={xPos + 34} y1="120" x2={midPos - 36} y2="120" stroke="#7A7E85" stroke-width="2.2" marker-end="url(#arr-fwd)" />
           {/if}
@@ -695,7 +696,7 @@
 
   .node-k {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
   }
 

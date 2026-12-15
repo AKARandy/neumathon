@@ -4,10 +4,10 @@ y_true = 6.0
 lr = 0.05
 
 for step in range(1, 21):
-    y_pred = w * x
+    y_pred = x * w
     loss = (y_pred - y_true) ** 2
 
-    # Derivative via chain rule: dL/dw = dL/dy_pred * dy_pred/dw
+    # Chain rule: dL/dw = dL/dy_pred * dy_pred/dw
     dloss_dy = 2 * (y_pred - y_true)
     dw = dloss_dy * x
 

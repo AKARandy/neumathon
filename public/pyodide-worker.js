@@ -18,9 +18,9 @@ def _nm_extract_snapshot(ns):
         'b2', 'b_out', 'z', 'accepted', 'kept', 'wasted'
     )
     array_keys = (
-        'xs', 'ys', 'preds', 'outputs', 'weights', 'biases',
-        'w1', 'b1', 'w2', 'a1', 'z1', 'X', 'W1', 'W2',
-        'dw1', 'db1', 'dw2', 'da1', 'dz1', 'y_true', 'y_pred', 'pred', 'data_x'
+        'X', 'Y_true', 'Y_pred', 'Z1', 'w1', 'b1', 'w2', 'z1', 'a1', 'W1', 'W2',
+        'dw1', 'db1', 'dw2', 'da1', 'dz1', 'y_true', 'y_pred', 'data_x',
+        'xs', 'ys', 'preds', 'outputs', 'weights', 'biases'
     )
     out = {}
     try:

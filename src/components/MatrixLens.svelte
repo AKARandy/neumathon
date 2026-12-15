@@ -16,31 +16,34 @@
 
 {#if parsed.mode === 'matrix' && parsed.matrix}
   {@const m = parsed.matrix}
-  {@const safeRow = Math.min(selectedRow, m.X.length - 1)}
-  {@const safeCol = Math.min(selectedNeuron, m.W1.length - 1)}
-  {@const xv = m.X[safeRow] ?? 0}
-  {@const wv = m.W1[safeCol] ?? 0}
+  {@const rows = m.X.length}
+  {@const cols = m.W1[0]?.length ?? 1}
+  {@const D = m.X[0]?.length ?? 1}
+  {@const safeRow = Math.min(selectedRow, rows - 1)}
+  {@const safeCol = Math.min(selectedNeuron, cols - 1)}
+  {@const xRow = m.X[safeRow] ?? [0]}
+  {@const wCol = m.W1.map((row) => row[safeCol] ?? 0)}
   {@const bv = m.b1[safeCol] ?? 0}
-  {@const zv = m.z1[safeRow]?.[safeCol] ?? (xv * wv + bv)}
+  {@const zv = m.Z1[safeRow]?.[safeCol] ?? (xRow.reduce((s, v, k) => s + v * (wCol[k] ?? 0), 0) + bv)}
 
   <div class="lens-shell">
     <div class="lens-hdr">
       <span class="lens-title">Matrix Lens · Pure Python 2D Lists (Click any row/col)</span>
-      <span class="lens-shape">({m.X.length}×1) · (1×{m.W1.length}) → ({m.X.length}×{m.W1.length})</span>
+      <span class="lens-shape">({rows}×{D}) · ({D}×{cols}) → ({rows}×{cols})</span>
     </div>
 
     <div class="lens-grids">
       <div class="mat-card">
-        <div class="mat-name tok-input">X [{m.X.length}×1]</div>
-        <div class="mat-col">
-          {#each m.X as val, r}
+        <div class="mat-name tok-input">X [{rows}×{D}]</div>
+        <div class="mat-2d">
+          {#each m.X as rowVals, r}
             <button
               type="button"
               class="mat-cell cell-input"
               class:active={r === safeRow}
               onclick={() => onSelectRow(r)}
             >
-              {fmt(val, 1)}
+              {rowVals.map((v) => fmt(v, 1)).join('  ')}
             </button>
           {/each}
         </div>
@@ -49,17 +52,21 @@
       <span class="op-sym">·</span>
 
       <div class="mat-card">
-        <div class="mat-name tok-weight">W1 [1×{m.W1.length}]</div>
-        <div class="mat-row">
-          {#each m.W1 as val, c}
-            <button
-              type="button"
-              class="mat-cell cell-weight"
-              class:active={c === safeCol}
-              onclick={() => onSelectNeuron(c)}
-            >
-              {fmt(val, 1)}
-            </button>
+        <div class="mat-name tok-weight">W1 [{m.W1.length}×{cols}]</div>
+        <div class="mat-2d">
+          {#each m.W1 as wRow}
+            <div class="mat-row">
+              {#each wRow as val, c}
+                <button
+                  type="button"
+                  class="mat-cell cell-weight"
+                  class:active={c === safeCol}
+                  onclick={() => onSelectNeuron(c)}
+                >
+                  {fmt(val, 1)}
+                </button>
+              {/each}
+            </div>
           {/each}
         </div>
         <div class="mat-sub">
@@ -70,9 +77,9 @@
       <span class="op-sym">=</span>
 
       <div class="mat-card">
-        <div class="mat-name tok-output">z1 [{m.X.length}×{m.W1.length}]</div>
+        <div class="mat-name tok-output">Z1 [{rows}×{cols}]</div>
         <div class="mat-2d">
-          {#each m.z1 as rowVals, r}
+          {#each m.Z1 as rowVals, r}
             <div class="mat-row">
               {#each rowVals as val, c}
                 <button
@@ -96,13 +103,15 @@
     </div>
 
     <div class="lens-explain">
-      <code>z1[{safeRow}][{safeCol}]</code> =
-      <span class="tok-input">{fmt(xv, 1)}</span> ×
-      <span class="tok-weight">{fmt(wv, 1)}</span>
+      <code>Z1[{safeRow}][{safeCol}]</code> =
+      {#each xRow as xv, k}
+        {#if k > 0} + {/if}
+        <span class="tok-input">{fmt(xv, 1)}</span>×<span class="tok-weight">{fmt(wCol[k] ?? 0, 1)}</span>
+      {/each}
       {bv >= 0 ? ' + ' : ' - '}
       <span class="tok-bias">{fmt(Math.abs(bv), 1)}</span>
       = <strong class="tok-output">{fmt(zv, 2)}</strong>
-      <span class="muted-note"> (Row {safeRow}, Neuron h{safeCol + 1})</span>
+      <span class="muted-note"> (Row {safeRow}, Neuron {safeCol})</span>
     </div>
   </div>
 {:else if parsed.mode === 'mlp_sin'}
@@ -111,14 +120,15 @@
   <div class="lens-shell compact">
     <div class="lens-hdr">
       <span class="lens-title">List Shapes · Pure Python (1 → {H} → 1)</span>
-      <span class="lens-shape">No NumPy!</span>
+      <span class="lens-shape">Zero NumPy</span>
     </div>
     <div class="shape-pills">
-      <span class="shape-pill"><span class="tok-input">xs</span> len({N})</span>
+      <span class="shape-pill"><span class="tok-input">X</span> len({N})</span>
       <span class="shape-pill"><span class="tok-weight">w1</span> len({H})</span>
       <span class="shape-pill"><span class="tok-bias">b1</span> len({H})</span>
       <span class="shape-pill"><span class="tok-weight">w2</span> len({H})</span>
-      <span class="shape-pill"><span class="tok-output">preds</span> len({N})</span>
+      <span class="shape-pill"><span class="tok-target">Y_true</span> len({N})</span>
+      <span class="shape-pill"><span class="tok-output">Y_pred</span> len({N})</span>
     </div>
   </div>
 {/if}
@@ -183,7 +193,6 @@
     color: var(--pc-muted);
   }
 
-  .mat-col,
   .mat-2d {
     display: flex;
     flex-direction: column;

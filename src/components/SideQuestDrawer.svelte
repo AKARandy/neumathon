@@ -1,5 +1,6 @@
 <script lang="ts">
   import { SIDE_QUESTS, type SideQuestId } from '../data/sideQuests';
+  import { renderDisplayMath, renderMathText } from '../lib/mathRender';
 
   interface Props {
     open: boolean;
@@ -43,14 +44,16 @@
 
     <div class="sq-body">
       <h2 class="sq-title">{quest.title}</h2>
-      <div class="sq-tldr"><strong>TL;DR:</strong> {quest.tldr}</div>
+      <div class="sq-tldr">
+        <strong>TL;DR:</strong> {@html renderMathText(quest.tldr)}
+      </div>
 
       {#each quest.sections as sec}
         <div class="sq-sec">
           <h3>{sec.heading}</h3>
-          <p>{sec.body}</p>
+          <p>{@html renderMathText(sec.body)}</p>
           {#if sec.formula}
-            <div class="sq-formula">{sec.formula}</div>
+            <div class="sq-formula">{@html renderDisplayMath(sec.formula)}</div>
           {/if}
           {#if sec.code}
             <pre class="sq-code"><code>{sec.code}</code></pre>
@@ -74,7 +77,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(480px, 94vw);
+    width: min(490px, 94vw);
     background: var(--pc-chrome);
     border-left: 1px solid var(--pc-border);
     z-index: 100;
@@ -112,7 +115,7 @@
   .sq-tab.active {
     background: var(--pc-hover);
     color: var(--pc-text);
-    border-color: var(--role-bias);
+    border-color: var(--tok-bias-c);
   }
 
   .sq-close {
@@ -167,12 +170,10 @@
   }
 
   .sq-formula {
-    padding: 7px 10px;
+    padding: 8px 10px;
     border-radius: 5px;
     background: var(--pc-canvas);
     border: 1px solid var(--pc-border);
-    font-family: var(--font-mono);
-    font-size: 12px;
     color: var(--pc-text);
     margin-bottom: 6px;
     overflow-x: auto;

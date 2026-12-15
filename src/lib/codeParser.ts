@@ -97,10 +97,10 @@ export interface ParsedNetwork {
   };
   multiList: {
     x: number;
-    weights: number[];
-    biases: number[];
-    z: number[];
-    outputs: number[];
+    w1: number[];
+    b1: number[];
+    z1: number[];
+    a1: number[];
     usesRelu: boolean;
   } | null;
   twoLayer: {
@@ -114,10 +114,10 @@ export interface ParsedNetwork {
     y_pred: number | null;
   } | null;
   matrix: {
-    X: number[];
-    W1: number[];
+    X: number[][];
+    W1: number[][];
     b1: number[];
-    z1: number[][];
+    Z1: number[][];
   } | null;
   backpropTrace: BackpropStepState[];
   backprop2Trace: Backprop2StepState[];
@@ -135,9 +135,9 @@ export interface ParsedNetwork {
     H: number;
     lr: number;
     n: number;
-    xs: number[] | null;
-    ys: number[] | null;
-    preds: number[] | null;
+    X: number[] | null;
+    Y_true: number[] | null;
+    Y_pred: number[] | null;
   };
 }
 
@@ -146,7 +146,6 @@ function readScalar(code: string, name: string): number | null {
   const m = code.match(re);
   if (m) return parseFloat(m[1]);
 
-  // Tuple assignment support (e.g. w1, b1 = 0.8, 0.1)
   const lines = code.split('\n');
   for (const line of lines) {
     if (!line.includes('=')) continue;
@@ -235,23 +234,27 @@ export function parseNetworkFromCode(
   const code = rawCode.replace(/#.*$/gm, '');
   const trimmed = code.trim();
 
+  const hasW1List = /\bw1\s*=\s*\[/.test(code);
+  const hasW2List = /\bw2\s*=\s*\[/.test(code);
+  const hasMatrixAssign = /\b(W1|Z1)\s*=/.test(code) || /\bX\s*=\s*\[\s*\[/.test(code);
+
   const has = {
-    x: /\b(x|X|data_x|xs)\b/.test(code),
-    w: /\b(w|weights|w1|W1)\s*=/.test(code),
-    b: /\b(b|biases|b1|b2)\s*=/.test(code),
-    output: /\b(y_pred|output|outputs|z|z1|a|a1|preds)\s*=/.test(code),
+    x: /\b(x|X)\b/.test(code),
+    w: /\b(w|w1|W1)\s*=/.test(code),
+    b: /\b(b|b1|b2)\s*=/.test(code),
+    output: /\b(y_pred|Y_pred|z|z1|Z1|a1)\s*=/.test(code),
     relu: /(if\s+z\s*>|max\s*\(\s*0|\brelu\b)/.test(code),
-    y_true: /\by_true\b/.test(code),
-    loss: /\bloss\s*=/.test(code) || /\btotal_loss\s*=/.test(code),
+    y_true: /\b(y_true|Y_true)\b/.test(code),
+    loss: /\bloss\s*=/.test(code),
     dw: /\bdw\s*=/.test(code) || /\bdw1\s*=/.test(code),
     lr: /\blr\s*=/.test(code),
     random: /\brandom\b/.test(code) && /\bloss_try\b/.test(code),
     backprop: /\bdw\s*=/.test(code) || /\bdloss_dy\s*=/.test(code),
-    multiList: /\bweights\s*=/.test(code),
-    twoLayerList: /\bw1\s*=/.test(code) && (/\bw2\s*=/.test(code) || /\ba1\s*=/.test(code)),
-    matrix: /\b(X|W1|z1)\s*=\s*\[\[/.test(code) || (/\bX\s*=/.test(code) && /\bW1\s*=/.test(code)),
+    multiList: hasW1List && !hasW2List && !hasMatrixAssign,
+    twoLayerList: hasW1List && (hasW2List || /\ba1\s*=/.test(code)),
+    matrix: hasMatrixAssign,
     backprop2: /\bdw2\s*=/.test(code) || /\bda1\s*=/.test(code) || /\bdz1\s*=/.test(code) || /\bdw1\s*=/.test(code),
-    mlp: /\bdef\s+forward\b/.test(code) || (/\bxs\s*=/.test(code) && /\bys\s*=/.test(code) && /\bpreds\s*=/.test(code)),
+    mlp: /\bdef\s+forward\b/.test(code) || (/\bX\s*=/.test(code) && /\bY_true\s*=/.test(code) && /\bH\s*=/.test(code)),
   };
 
   const x = readScalar(code, 'x');
@@ -266,30 +269,30 @@ export function parseNetworkFromCode(
   let mode: VizMode = 'empty';
   if (!trimmed) {
     mode = 'empty';
-  } else if (has.mlp || (lessonNum === 11 && (/\bdef\s+relu\b/.test(code) || /\bxs\s*=/.test(code) || /\bH\s*=/.test(code)))) {
+  } else if (has.mlp || (lessonNum === 11 && (/\bdef\s+relu\b/.test(code) || /\bH\s*=/.test(code)))) {
     mode = 'mlp_sin';
   } else if (
     (has.backprop2 && has.twoLayerList) ||
     (lessonNum === 10 && (has.twoLayerList || has.loss || has.dw))
   ) {
     mode = 'backprop_2layer';
-  } else if (has.matrix || (lessonNum === 9 && (/\bX\s*=/.test(code) || /\bW1\s*=/.test(code)))) {
+  } else if (has.matrix || lessonNum === 9) {
     mode = 'matrix';
-  } else if (has.twoLayerList || (lessonNum === 8 && (/\bw1\s*=/.test(code) || /\bw2\s*=/.test(code)))) {
+  } else if ((has.twoLayerList && hasW2List) || (lessonNum === 8 && (hasW1List || hasW2List))) {
     mode = 'two_layer_list';
-  } else if (has.multiList || (lessonNum === 7 && (/\bweights\s*=/.test(code) || /\bbiases\s*=/.test(code) || /\boutputs\s*=/.test(code)))) {
+  } else if (has.multiList || (lessonNum === 7 && (hasW1List || /\bb1\s*=/.test(code)))) {
     mode = 'multi_list';
-  } else if (has.random || (lessonNum === 3 && (has.loss || /\bkept\s*=/.test(code) || /\bwasted\s*=/.test(code)))) {
-    mode = 'random_nudge';
   } else if ((has.backprop && !has.twoLayerList) || (lessonNum === 4 && (has.dw || has.lr || has.loss))) {
     mode = 'backprop';
+  } else if (has.random || (lessonNum === 3 && (has.loss || /\bkept\s*=/.test(code) || /\bwasted\s*=/.test(code)))) {
+    mode = 'random_nudge';
   } else if ((has.relu && !has.multiList && !has.twoLayerList) || lessonNum === 5 || lessonNum === 6) {
     mode = 'relu_curve';
   } else {
     mode = 'single';
   }
 
-  // Single-neuron live evaluation (Lessons 1–6 fallback)
+  // Single-neuron live evaluation (Lessons 1–6)
   const xv = x ?? 2.0;
   const wv = w ?? 1.0;
   const bv = has.b ? (b ?? 0.0) : 0.0;
@@ -313,20 +316,20 @@ export function parseNetworkFromCode(
     formulaText = `x = ${xv.toFixed(1)}`;
   }
 
-  // Lesson 7: multi-neuron Python lists
+  // Lesson 7: multi-neuron standardized lists (w1, b1 -> z1, a1)
   let multiList: ParsedNetwork['multiList'] = null;
   if (mode === 'multi_list') {
     const mx = x ?? 2.0;
-    const weights = parseArray1D(code, 'weights', 8) ?? [0.8, 1.2, -0.5];
-    const parsedBiases = parseArray1D(code, 'biases', 8);
-    const biases = weights.map((_, i) => parsedBiases?.[i] ?? 0.0);
-    const usesRelu = has.relu || /\ba\s*=/.test(code);
-    const zs = weights.map((wj, i) => mx * wj + biases[i]);
-    const outputs = zs.map((zv) => (usesRelu ? Math.max(0, zv) : zv));
-    multiList = { x: mx, weights, biases, z: zs, outputs, usesRelu };
+    const w1Arr = parseArray1D(code, 'w1', 8) ?? [0.8, 1.2, -0.5];
+    const parsedB1 = parseArray1D(code, 'b1', 8);
+    const b1Arr = w1Arr.map((_, i) => parsedB1?.[i] ?? 0.0);
+    const usesRelu = has.relu || /\ba1\b/.test(code);
+    const z1Arr = w1Arr.map((wj, i) => mx * wj + b1Arr[i]);
+    const a1Arr = z1Arr.map((zv) => (usesRelu ? Math.max(0, zv) : zv));
+    multiList = { x: mx, w1: w1Arr, b1: b1Arr, z1: z1Arr, a1: a1Arr, usesRelu };
   }
 
-  // Lesson 8: 2-layer scalar/list forward network (1 -> K -> 1)
+  // Lesson 8: 2-layer forward network (1 -> H -> 1)
   let twoLayer: ParsedNetwork['twoLayer'] = null;
   if (mode === 'two_layer_list') {
     const tx = x ?? 0.7;
@@ -354,38 +357,64 @@ export function parseNetworkFromCode(
     };
   }
 
-  // Lesson 9: 2D list-of-lists matrices (X, W1, b1 -> z1)
+  // Lesson 9: 2D list-of-lists matrices (X, W1, b1 -> Z1)
   let matrix: ParsedNetwork['matrix'] = null;
   if (mode === 'matrix' || mode === 'mlp_sin') {
-    const X2 = parseArray2D(code, 'X', 6, 1);
-    const W1_2 = parseArray2D(code, 'W1', 1, 6);
-    const b1_2 = parseArray2D(code, 'b1', 1, 6);
-    const parsedX = X2 ? X2.map((r) => r[0] ?? 0) : (parseArray1D(code, 'X', 6) ?? [-1.0, 0.5, 1.0, 2.0]);
-    const parsedW1 = W1_2 ? W1_2[0] : (parseArray1D(code, 'W1', 6) ?? [0.8, 1.2]);
-    const parsedB1 = b1_2 ? b1_2[0] : (parseArray1D(code, 'b1', 6) ?? parsedW1.map(() => 0.0));
+    const rawX2 = parseArray2D(code, 'X', 6, 4);
+    const fallbackX1 = parseArray1D(code, 'X', 6);
+    const matX: number[][] =
+      rawX2 ?? (fallbackX1 ? fallbackX1.map((v) => [v]) : [[-1.0], [0.5], [1.0], [2.0]]);
+
+    const D = matX[0]?.length ?? 1;
+    const rawW1_2 = parseArray2D(code, 'W1', 4, 6);
+    const fallbackW1 = parseArray1D(code, 'W1', 6);
+    const matW1: number[][] =
+      rawW1_2 ??
+      (fallbackW1
+        ? [fallbackW1]
+        : Array.from({ length: D }, () => [0.8, 1.2]));
+
+    const HCols = matW1[0]?.length ?? 2;
+    const parsedB1 = parseArray1D(code, 'b1', 6) ?? new Array(HCols).fill(0.0);
+    const vecB1 = Array.from({ length: HCols }, (_, j) => parsedB1[j] ?? 0.0);
 
     const snapArrays = snapshot?._arrays as Record<string, unknown> | undefined;
+    const snapZ = snapArrays?.Z1 ?? snapArrays?.z1;
     if (
       snapArrays &&
       Array.isArray(snapArrays.X) &&
       Array.isArray(snapArrays.W1) &&
-      Array.isArray(snapArrays.z1)
+      Array.isArray(snapZ)
     ) {
-      const flatX = (snapArrays.X as unknown[]).slice(0, 8).map((r) => (Array.isArray(r) ? Number(r[0]) : Number(r)));
-      const rawW1 = snapArrays.W1 as unknown[];
-      const flatW1 = (Array.isArray(rawW1[0]) ? (rawW1[0] as unknown[]) : rawW1).slice(0, 8).map(Number);
+      const sX = (snapArrays.X as unknown[]).slice(0, 6).map((row) =>
+        Array.isArray(row) ? row.slice(0, 4).map(Number) : [Number(row)]
+      );
+      const sW1Raw = snapArrays.W1 as unknown[];
+      const sW1 = (Array.isArray(sW1Raw[0]) ? sW1Raw : [sW1Raw]).slice(0, 4).map((row) =>
+        (Array.isArray(row) ? row : [row]).slice(0, 6).map(Number)
+      );
+      const sCols = sW1[0]?.length ?? 2;
       const rawB1 = snapArrays.b1 as unknown[] | undefined;
       const flatB1 = rawB1
-        ? (Array.isArray(rawB1[0]) ? (rawB1[0] as unknown[]) : rawB1).slice(0, 8).map(Number)
-        : flatW1.map(() => 0);
-      const z1 = (snapArrays.z1 as number[][]).slice(0, 8).map((r) => r.slice(0, 8).map(Number));
-      matrix = { X: flatX, W1: flatW1, b1: flatB1, z1 };
+        ? (Array.isArray(rawB1[0]) ? (rawB1[0] as unknown[]) : rawB1).slice(0, sCols).map(Number)
+        : new Array(sCols).fill(0);
+      const sZ1 = (snapZ as unknown[][]).slice(0, 6).map((r) => r.slice(0, 6).map(Number));
+      matrix = { X: sX, W1: sW1, b1: flatB1, Z1: sZ1 };
     } else {
-      const limX = parsedX.slice(0, 6);
-      const limW = parsedW1.slice(0, 6);
-      const limB = limW.map((_, j) => parsedB1[j] ?? 0);
-      const z1 = limX.map((xi) => limW.map((wj, j) => xi * wj + limB[j]));
-      matrix = { X: limX, W1: limW, b1: limB, z1 };
+      const limX = matX.slice(0, 6);
+      const limW = matW1.slice(0, 4).map((row) => row.slice(0, 6));
+      const cols = limW[0]?.length ?? 2;
+      const limB = Array.from({ length: cols }, (_, j) => vecB1[j] ?? 0);
+      const compZ1 = limX.map((row) =>
+        Array.from({ length: cols }, (_, j) => {
+          let dot = 0;
+          for (let k = 0; k < Math.min(row.length, limW.length); k++) {
+            dot += row[k] * (limW[k]?.[j] ?? 0);
+          }
+          return dot + limB[j];
+        })
+      );
+      matrix = { X: limX, W1: limW, b1: limB, Z1: compZ1 };
     }
   }
 
@@ -398,7 +427,7 @@ export function parseNetworkFromCode(
     let bw = w ?? 0.5;
     const blr = Math.max(0.001, Math.min(1.0, lr));
     for (let s = 1; s <= 20; s++) {
-      const by = bw * bx;
+      const by = bx * bw;
       const bloss = (by - bt) ** 2;
       const bdloss = 2 * (by - bt);
       const bdw = bdloss * bx;
@@ -484,17 +513,17 @@ export function parseNetworkFromCode(
     }
   }
 
-  // Lesson 3: 100-step random nudging trace (matches python/lesson_03_random_nudge.py)
+  // Lesson 3: 100-step random nudging trace
   const randomTrace: RandomStepState[] = [];
   if (mode === 'random_nudge') {
     const rx = x ?? 2.0;
     const rt = y_true ?? 6.0;
     let rw = w ?? 0.5;
-    let rloss = (rw * rx - rt) ** 2;
+    let rloss = (rx * rw - rt) ** 2;
     const rng = mulberry32(42);
     for (let s = 1; s <= 100; s++) {
       const w_try = rw + (rng() * 0.4 - 0.2);
-      const loss_try = (w_try * rx - rt) ** 2;
+      const loss_try = (rx * w_try - rt) ** 2;
       const kept = loss_try < rloss;
       randomTrace.push({ step: s, w: rw, w_try, loss: rloss, loss_try, kept });
       if (kept) {
@@ -509,7 +538,10 @@ export function parseNetworkFromCode(
   if (mode === 'relu_curve') {
     const rw = w ?? 2.0;
     const rb = has.b ? (b ?? 0.0) : 0.0;
-    const sxArr = parseArray1D(code, 'data_x', 16) ?? [-2.0, -1.0, 0.0, 0.5, 1.0, 2.0, 3.0];
+    const sxArr =
+      parseArray1D(code, 'X', 16) ??
+      parseArray1D(code, 'data_x', 16) ??
+      [-2.0, -1.0, 0.0, 0.5, 1.0, 2.0, 3.0];
     const hingeX = Math.abs(rw) > 0.02 ? -rb / rw : null;
     reluCurve = {
       w: rw,
@@ -521,11 +553,15 @@ export function parseNetworkFromCode(
     };
   }
 
-  // Lesson 11 Pyodide snapshot curve overlay (xs, ys, preds)
+  // Lesson 11 Pyodide snapshot curve overlay (standardized X, Y_true, Y_pred with fallbacks)
   const snapArrays = snapshot?._arrays as Record<string, unknown> | undefined;
-  const snapXs = Array.isArray(snapArrays?.xs) ? (snapArrays!.xs as unknown[]).map(Number) : null;
-  const snapYs = Array.isArray(snapArrays?.ys) ? (snapArrays!.ys as unknown[]).map(Number) : null;
-  const snapPreds = Array.isArray(snapArrays?.preds) ? (snapArrays!.preds as unknown[]).map(Number) : null;
+  const rawSnapX = snapArrays?.X ?? snapArrays?.xs;
+  const rawSnapYTrue = snapArrays?.Y_true ?? snapArrays?.ys;
+  const rawSnapYPred = snapArrays?.Y_pred ?? snapArrays?.preds;
+
+  const snapX = Array.isArray(rawSnapX) ? (rawSnapX as unknown[]).map(Number) : null;
+  const snapYTrue = Array.isArray(rawSnapYTrue) ? (rawSnapYTrue as unknown[]).map(Number) : null;
+  const snapYPred = Array.isArray(rawSnapYPred) ? (rawSnapYPred as unknown[]).map(Number) : null;
 
   return {
     mode,
@@ -562,9 +598,9 @@ export function parseNetworkFromCode(
       H,
       lr,
       n,
-      xs: snapXs,
-      ys: snapYs,
-      preds: snapPreds,
+      X: snapX,
+      Y_true: snapYTrue,
+      Y_pred: snapYPred,
     },
   };
 }
