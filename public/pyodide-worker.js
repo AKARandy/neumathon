@@ -13,11 +13,15 @@ import math as _nm_math
 
 def _nm_extract_snapshot(ns):
     scalar_keys = (
-        'x', 'w', 'b', 'output', 'y_pred', 'y_true', 'loss',
-        'dw', 'db', 'dloss_dy', 'lr', 'H',
-        'w1', 'b1', 'w2', 'b2', 'v1', 'v2', 'b_out', 'a1', 'a2', 'z', 'accepted'
+        'x', 'w', 'b', 'output', 'y_pred', 'y_true', 'loss', 'total_loss',
+        'dw', 'db', 'db2', 'dloss_dy', 'lr', 'H',
+        'b2', 'b_out', 'z', 'accepted', 'kept', 'wasted'
     )
-    array_keys = ('X', 'y_true', 'y_pred', 'pred', 'z1', 'W1', 'b1', 'W2', 'b2', 'data_x')
+    array_keys = (
+        'xs', 'ys', 'preds', 'outputs', 'weights', 'biases',
+        'w1', 'b1', 'w2', 'a1', 'z1', 'X', 'W1', 'W2',
+        'dw1', 'db1', 'dw2', 'da1', 'dz1', 'y_true', 'y_pred', 'pred', 'data_x'
+    )
     out = {}
     try:
         for k in scalar_keys:

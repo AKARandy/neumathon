@@ -74,18 +74,19 @@ export const SIDE_QUESTS: Record<SideQuestId, SideQuestData> = {
   matrices: {
     id: 'matrices',
     badge: 'SQ 4 · Matrices',
-    title: 'Matrix Shapes & Why .T Shows Up',
-    tldr: 'For A @ B, inner numbers must match and outer numbers give the output shape: (N, D) @ (D, H) -> (N, H). Backprop flips matrices with .T so shapes match going backward.',
+    title: '2D Lists, Shapes & Why Libraries Use NumPy',
+    tldr: 'A matrix is just a Python list of lists: outer length = rows (samples), inner length = columns (neurons). Production libraries use NumPy (@) only to run those exact nested loops in C/GPU hardware.',
     sections: [
       {
-        heading: 'Forward Shapes',
-        body: 'X is (60, 1) and W1 is (1, 32). The 1s in the middle match, leaving (60, 32) — 60 rows, 32 neurons.',
-        formula: '(60, 1) @ (1, 32) -> (60, 32)',
+        heading: 'Plain Python Grid Layout',
+        body: 'In Lesson 9, X has 4 rows × 1 input column, and W1 has 1 input row × 2 neuron columns. Every row[0] * W1[0][col] + b1[0][col] evaluates one sample for one neuron circle.',
+        code: `X = [[-1.0], [0.5], [1.0], [2.0]]  # shape (4, 1)
+W1 = [[0.8, 1.2]]                 # shape (1, 2)`,
       },
       {
-        heading: 'Why W2.T & a1.T Appear in Backprop',
-        body: 'dloss_dy is (60, 1) and W2 is (32, 1). To pass blame backward into hidden layer (60, 32), flip W2 to W2.T (1, 32): (60, 1) @ (1, 32) = (60, 32). Same trick gives dW2 = a1.T @ dloss_dy -> (32, 60) @ (60, 1) = (32, 1).',
-        formula: 'da1 = dloss_dy @ W2.T   |   dW2 = a1.T @ dloss_dy',
+        heading: 'Optional Speed Quest: NumPy @',
+        body: 'Pure Python loops explain 100% of the math. Once you train millions of numbers, rewriting those loops with NumPy X @ W1 + b1 gives identical numbers 100×–1000× faster via compiled C vectorization.',
+        formula: '(N, D) · (D, H) -> (N, H)  (same math, faster loop)',
       },
     ],
   },

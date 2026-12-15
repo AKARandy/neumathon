@@ -1,342 +1,487 @@
 <script lang="ts">
-  import type { BackpropStepState, RandomStepState } from '../lib/codeParser';
+  import type {
+    Backprop2StepState,
+    BackpropStepState,
+    ParsedNetwork,
+    RandomStepState,
+  } from '../lib/codeParser';
 
   interface Props {
-    mode: 'backprop' | 'random_nudge';
-    x: number;
-    yTrue: number;
-    lr: number;
-    uphillSign: boolean;
-    backpropTrace: BackpropStepState[];
-    randomTrace: RandomStepState[];
-    stepIndex: number;
-    onStepChange: (next: number) => void;
+    parsed: ParsedNetwork;
+    activeStepIdx: number;
+    activeRandomIdx: number;
+    onStepChange: (idx: number) => void;
+    onRandomChange: (idx: number) => void;
   }
 
-  let {
-    mode,
-    x,
-    yTrue,
-    lr,
-    uphillSign,
-    backpropTrace,
-    randomTrace,
-    stepIndex,
-    onStepChange,
-  }: Props = $props();
+  let { parsed, activeStepIdx, activeRandomIdx, onStepChange, onRandomChange }: Props = $props();
 
   let playing = $state(false);
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let playTimer: ReturnType<typeof setInterval> | null = null;
 
-  const maxIdx = $derived(
-    mode === 'backprop' ? Math.max(0, backpropTrace.length - 1) : Math.max(0, randomTrace.length - 1)
-  );
-  const safeIdx = $derived(Math.min(stepIndex, maxIdx));
-  const curBp = $derived(backpropTrace[safeIdx] ?? null);
-  const curRnd = $derived(randomTrace[safeIdx] ?? null);
-
-  function stopPlay() {
+  const stopPlay = () => {
     playing = false;
-    if (timer) {
-      clearInterval(timer);
-      timer = null;
+    if (playTimer) {
+      clearInterval(playTimer);
+      playTimer = null;
     }
-  }
+  };
 
-  function togglePlay() {
+  const togglePlay = (maxLen: number, isRandom = false) => {
     if (playing) {
       stopPlay();
       return;
     }
     playing = true;
-    timer = setInterval(() => {
-      if (safeIdx >= maxIdx) {
+    playTimer = setInterval(() => {
+      const cur = isRandom ? activeRandomIdx : activeStepIdx;
+      if (cur >= maxLen - 1) {
         stopPlay();
         return;
       }
-      onStepChange(safeIdx + 1);
-    }, 320);
-  }
+      if (isRandom) onRandomChange(cur + 1);
+      else onStepChange(cur + 1);
+    }, isRandom ? 120 : 380);
+  };
 
   $effect(() => {
+    // Cleanup timer when switching lessons/modes
+    const _m = parsed.mode;
     return () => stopPlay();
   });
 
-  // Parabola plot geometry centered around target w* = yTrue / x
-  const targetW = $derived(Math.abs(x) > 0.05 ? yTrue / x : 3.0);
-  const minW = $derived(Math.min(targetW - 3.2, -0.5));
-  const maxW = $derived(Math.max(targetW + 3.2, 6.0));
-  const lossFn = (wVal: number) => (wVal * x - yTrue) ** 2;
-  const maxLoss = $derived(Math.max(20, lossFn(minW), lossFn(maxW)) * 0.85);
+  const fmt = (v: number, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '?');
 
-  const W = 280;
-  const H = 152;
-  const pad = { top: 14, right: 14, bottom: 26, left: 32 };
-  const pW = W - pad.left - pad.right;
-  const pH = H - pad.top - pad.bottom;
-
-  const sx = (v: number) => pad.left + ((v - minW) / Math.max(0.1, maxW - minW)) * pW;
-  const sy = (v: number) => pad.top + ((maxLoss - Math.min(maxLoss * 1.08, v)) / maxLoss) * pH;
-
-  const curvePath = $derived.by(() => {
-    const pts: string[] = [];
-    for (let i = 0; i <= 70; i++) {
-      const wi = minW + (i / 70) * (maxW - minW);
-      pts.push(`${i === 0 ? 'M' : 'L'} ${sx(wi).toFixed(1)} ${sy(lossFn(wi)).toFixed(1)}`);
-    }
-    return pts.join(' ');
-  });
+  // Coordinate mapper for 1-neuron Loss Bowl (Lessons 3 & 4)
+  const wMin = -0.5;
+  const wMax = 6.5;
+  const maxLossY = 36;
+  const mapX = (wVal: number) => 28 + ((Math.max(wMin, Math.min(wMax, wVal)) - wMin) / (wMax - wMin)) * 224;
+  const mapY = (lVal: number) => 126 - (Math.min(maxLossY, Math.max(0, lVal)) / maxLossY) * 102;
 </script>
 
-<div class="bp-grid">
-  <!-- Left Card: Math Focus (or Random Search stats) -->
-  <div class="bp-card">
-    <div class="bp-card-head">
-      <span>{mode === 'backprop' ? 'Math Focus · Chain Rule' : 'Random Nudging'}</span>
-      <span class="bp-step-pill">
-        Step {safeIdx + 1}/{maxIdx + 1}
-      </span>
+{#if parsed.mode === 'random_nudge' && parsed.randomTrace.length > 0}
+  {@const trace = parsed.randomTrace}
+  {@const safeIdx = Math.min(activeRandomIdx, trace.length - 1)}
+  {@const cur: RandomStepState = trace[safeIdx]}
+  {@const keptSoFar = trace.slice(0, safeIdx + 1).filter((r) => r.kept).length}
+  {@const wastedSoFar = safeIdx + 1 - keptSoFar}
+  {@const totalKept = trace.filter((r) => r.kept).length}
+  {@const totalWasted = trace.length - totalKept}
+  {@const rx = parsed.scalars.x ?? 2.0}
+  {@const rt = parsed.scalars.y_true ?? 6.0}
+  {@const curvePts = Array.from({ length: 40 }, (_, i) => {
+    const wv = wMin + (i / 39) * (wMax - wMin);
+    const lv = (wv * rx - rt) ** 2;
+    return `${mapX(wv).toFixed(1)},${mapY(lv).toFixed(1)}`;
+  }).join(' ')}
+
+  <div class="bp-shell">
+    <div class="bp-hdr">
+      <span class="bp-title">Random Nudging · Efficiency Reality Check</span>
+      <span class="waste-badge">Total in 100 tries: {totalKept} kept · {totalWasted} wasted ({totalWasted}%!)</span>
     </div>
 
-    {#if mode === 'backprop' && curBp}
-      <div class="math-lines">
-        <div class="m-line">
-          <span class="tok-loss">dL/dw</span> =
-          <span class="tok-loss">dL/dy</span> * <span class="tok-input">dy/dw</span>
-          = <span class="tok-loss">{curBp.dloss_dy.toFixed(1)}</span> *
-          <span class="tok-input">{x.toFixed(1)}</span> =
-          <strong class="tok-loss">{curBp.dw.toFixed(1)}</strong>
+    <div class="bp-grid">
+      <div class="bp-card">
+        <div class="scrub-row">
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onRandomChange(Math.max(0, safeIdx - 1)); }}>◀ Try</button>
+          <span class="step-pill">Try {cur.step} / {trace.length}</span>
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onRandomChange(Math.min(trace.length - 1, safeIdx + 1)); }}>Try ▶</button>
+          <button type="button" class="pc-mini-btn" onclick={() => togglePlay(trace.length, true)}>{playing ? '⏸' : '▶ Auto'}</button>
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onRandomChange(0); }}>Reset</button>
         </div>
 
-        <div class="m-line">
-          <span class="tok-weight">w_new</span> =
-          <span class="tok-weight">{curBp.w.toFixed(2)}</span>
-          {uphillSign ? ' + ' : ' - '}
-          <span class="tok-lr">{lr.toFixed(2)}</span>({curBp.dw.toFixed(1)}) =
-          <strong class="tok-output">{curBp.w_next.toFixed(2)}</strong>
+        <div class="stat-duo">
+          <div class="stat-box good">
+            <span class="stat-k">Kept (helpful)</span>
+            <span class="stat-v">{keptSoFar}</span>
+          </div>
+          <div class="stat-box bad">
+            <span class="stat-k">Wasted (blind guesses)</span>
+            <span class="stat-v">{wastedSoFar}</span>
+          </div>
         </div>
 
-        {#if uphillSign}
-          <div class="warn-line">Using + lr * dw walks UPHILL (loss blows up)!</div>
-        {/if}
+        <div class="try-log" class:kept={cur.kept}>
+          <div>Try <code>w_try = {fmt(cur.w_try, 3)}</code> -> <code>loss_try = {fmt(cur.loss_try, 4)}</code></div>
+          <div class="try-verdict">
+            {cur.kept
+              ? `✓ Smaller than ${fmt(cur.loss, 4)} — kept!`
+              : `✕ Worse than ${fmt(cur.loss, 4)} — thrown in the trash!`}
+          </div>
+        </div>
+
+        <p class="ineff-note">
+          Why this fails in real networks: random guessing has zero clue which sign lowers error. With 1 weight you burn ~85–90% of tries; with 1,000 weights it basically never lands.
+        </p>
       </div>
-    {:else if curRnd}
-      {@const keptTotal = randomTrace.slice(0, safeIdx + 1).filter((s) => s.kept).length}
-      <div class="math-lines">
-        <div class="m-line">
-          Try <span class="tok-weight">w_try</span> = {curRnd.w_try.toFixed(3)} →
-          <span class="tok-loss">loss = {curRnd.loss_try.toFixed(2)}</span>
-        </div>
-        <div class="m-line">
-          Result: <strong class={curRnd.kept ? 'tok-output' : 'tok-loss'}>
-            {curRnd.kept ? 'KEPT (lower loss)' : 'REJECTED (wasted)'}
-          </strong>
-          · kept {keptTotal}/{safeIdx + 1}
-        </div>
-      </div>
-    {/if}
 
-    <div class="scrubber-row">
-      <button
-        type="button"
-        id="bp-prev-btn"
-        class="pc-btn"
-        disabled={safeIdx <= 0}
-        onclick={() => { stopPlay(); onStepChange(Math.max(0, safeIdx - 1)); }}
-      >
-        &lt; Step
-      </button>
-      <button
-        type="button"
-        id="bp-play-btn"
-        class="pc-btn"
-        onclick={togglePlay}
-      >
-        {playing ? 'Pause' : 'Play'}
-      </button>
-      <button
-        type="button"
-        id="bp-next-btn"
-        class="pc-btn"
-        disabled={safeIdx >= maxIdx}
-        onclick={() => { stopPlay(); onStepChange(Math.min(maxIdx, safeIdx + 1)); }}
-      >
-        Step &gt;
-      </button>
-    </div>
-  </div>
-
-  <!-- Right Card: Gradient Descent Parabola -->
-  <div class="bp-card">
-    <div class="bp-card-head">
-      <span>{mode === 'backprop' ? 'Gradient Descent' : 'Loss Bowl (Random)'}</span>
-      <span class="tok-muted">target w* = {targetW.toFixed(1)}</span>
-    </div>
-
-    <svg viewBox={`0 0 ${W} ${H}`} class="gd-svg" role="img" aria-label="Loss vs weight parabola">
-      <clipPath id="clip-gd"><rect x={pad.left} y={pad.top} width={pW} height={pH} /></clipPath>
-
-      <line x1={pad.left} y1={H - pad.bottom} x2={W - pad.right} y2={H - pad.bottom} stroke="#393B40" />
-      <line x1={pad.left} y1={pad.top} x2={pad.left} y2={H - pad.bottom} stroke="#393B40" />
-
-      <text x={pad.left + pW / 2} y={H - 6} text-anchor="middle" class="ax-txt">w</text>
-      <text x="12" y={pad.top + pH / 2} text-anchor="middle" class="ax-txt">L</text>
-
-      <g clip-path="url(#clip-gd)">
-        <path d={curvePath} fill="none" stroke="#9AA7B0" stroke-width="2" />
-
-        <!-- Target minimum marker -->
-        <circle cx={sx(targetW)} cy={sy(0)} r="4" fill="#6AAB73" />
-
-        {#if mode === 'backprop' && curBp}
-          {@const span = 0.75}
-          {@const y1 = curBp.loss + curBp.dw * -span}
-          {@const y2 = curBp.loss + curBp.dw * span}
-          <!-- Trail dots -->
-          {#each backpropTrace.slice(0, safeIdx) as pt}
-            <circle cx={sx(pt.w)} cy={sy(pt.loss)} r="2.6" fill="#CF8E6D" opacity="0.45" />
-          {/each}
-
-          <!-- Coral-red tangent slope line -->
-          <line x1={sx(curBp.w - span)} y1={sy(y1)} x2={sx(curBp.w + span)} y2={sy(y2)} stroke="#F75464" stroke-width="2" />
-
-          <!-- Green downhill step arrow -->
-          <line x1={sx(curBp.w)} y1={sy(curBp.loss)} x2={sx(curBp.w_next)} y2={sy(lossFn(curBp.w_next))} stroke="#6AAB73" stroke-width="1.8" stroke-dasharray="3 2" />
-
-          <!-- Current weight dot -->
-          <circle cx={sx(curBp.w)} cy={sy(curBp.loss)} r="5.5" fill="#CF8E6D" stroke="#1E1F22" stroke-width="1.5" />
-        {:else if curRnd}
-          <line
-            x1={sx(curRnd.w)}
-            y1={sy(curRnd.loss)}
-            x2={sx(curRnd.w_try)}
-            y2={sy(curRnd.loss_try)}
-            stroke={curRnd.kept ? '#6AAB73' : '#F75464'}
-            stroke-width="1.8"
-            stroke-dasharray="3 2"
-          />
+      <div class="bp-card chart-card">
+        <div class="chart-caption">Loss Bowl: blind tries vs target</div>
+        <svg viewBox="0 0 280 144" class="bowl-svg" role="img" aria-label="Random nudge guesses on loss curve">
+          <line x1="24" y1="126" x2="260" y2="126" stroke="#393B40" stroke-width="1" />
+          <polyline points={curvePts} fill="none" stroke="#56A8F5" stroke-width="1.8" opacity="0.55" />
+          <circle cx={mapX(cur.w)} cy={mapY(cur.loss)} r="5.5" fill="#6AAB73" />
           <circle
-            cx={sx(curRnd.w_try)}
-            cy={sy(curRnd.loss_try)}
+            cx={mapX(cur.w_try)}
+            cy={mapY(cur.loss_try)}
             r="4.5"
-            fill="none"
-            stroke={curRnd.kept ? '#6AAB73' : '#F75464'}
-            stroke-width="1.8"
+            fill={cur.kept ? '#6AAB73' : '#F75464'}
+            stroke="#1E1F22"
+            stroke-width="1.5"
           />
-          <circle cx={sx(curRnd.w)} cy={sy(curRnd.loss)} r="5.5" fill="#CF8E6D" stroke="#1E1F22" stroke-width="1.5" />
-        {/if}
-      </g>
-    </svg>
+          <text x={mapX(cur.w)} y="138" text-anchor="middle" class="axis-txt" fill="#6AAB73">w={cur.w.toFixed(2)}</text>
+        </svg>
+      </div>
+    </div>
   </div>
-</div>
+
+{:else if parsed.mode === 'backprop' && parsed.backpropTrace.length > 0}
+  {@const trace = parsed.backpropTrace}
+  {@const safeIdx = Math.min(activeStepIdx, trace.length - 1)}
+  {@const cur: BackpropStepState = trace[safeIdx]}
+  {@const bx = parsed.scalars.x ?? 2.0}
+  {@const bt = parsed.scalars.y_true ?? 6.0}
+  {@const curvePts = Array.from({ length: 42 }, (_, i) => {
+    const wv = wMin + (i / 41) * (wMax - wMin);
+    const lv = (wv * bx - bt) ** 2;
+    return `${mapX(wv).toFixed(1)},${mapY(lv).toFixed(1)}`;
+  }).join(' ')}
+  {@const cx = mapX(cur.w)}
+  {@const cy = mapY(cur.loss)}
+  {@const nx = mapX(cur.w_next)}
+  {@const ny = mapY((cur.w_next * bx - bt) ** 2)}
+
+  <div class="bp-shell">
+    <div class="bp-hdr">
+      <span class="bp-title">Math Focus · Chain Rule + Gradient Descent (1 Neuron)</span>
+      {#if parsed.uphillSign}
+        <span class="warn-badge">⚠ + lr * dw walks UPHILL! Use w - lr * dw</span>
+      {:else}
+        <span class="lr-badge">lr = {parsed.scalars.lr} · Zero wasted guesses</span>
+      {/if}
+    </div>
+
+    <div class="bp-grid">
+      <div class="bp-card">
+        <div class="scrub-row">
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onStepChange(Math.max(0, safeIdx - 1)); }}>◀ Step</button>
+          <span class="step-pill">Step {cur.step} / {trace.length}</span>
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onStepChange(Math.min(trace.length - 1, safeIdx + 1)); }}>Step ▶</button>
+          <button type="button" class="pc-mini-btn" onclick={() => togglePlay(trace.length, false)}>{playing ? '⏸' : '▶ Play'}</button>
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onStepChange(0); }}>Reset</button>
+        </div>
+
+        <div class="math-lines">
+          <div class="m-row"><span>1. Forward:</span> <code>y_pred = {cur.w.toFixed(3)} * {bx.toFixed(1)} = <strong class="tok-output">{cur.y_pred.toFixed(3)}</strong></code></div>
+          <div class="m-row"><span>2. Loss:</span> <code>loss = ({cur.y_pred.toFixed(2)} - {bt.toFixed(1)})² = <strong class="tok-loss">{cur.loss.toFixed(4)}</strong></code></div>
+          <div class="m-row"><span>3. End slope:</span> <code>dloss_dy = 2*(y_pred - y_true) = <strong class="tok-loss">{cur.dloss_dy.toFixed(2)}</strong></code></div>
+          <div class="m-row"><span>4. Chain rule:</span> <code>dw = dloss_dy * x = <strong class="tok-loss">{cur.dw >= 0 ? '+' : ''}{cur.dw.toFixed(2)}</strong></code></div>
+          <div class="m-row hl">
+            <span>5. GD step:</span>
+            <code>w_next = {cur.w.toFixed(3)} {parsed.uphillSign ? '+' : '-'} {parsed.scalars.lr}*({cur.dw.toFixed(2)}) = <strong class="tok-weight">{cur.w_next.toFixed(3)}</strong></code>
+          </div>
+        </div>
+      </div>
+
+      <div class="bp-card chart-card">
+        <div class="chart-caption">Loss = (w·x - y_true)² · Tangent slope dw</div>
+        <svg viewBox="0 0 280 144" class="bowl-svg" role="img" aria-label="Gradient descent parabola">
+          <line x1="24" y1="126" x2="260" y2="126" stroke="#393B40" stroke-width="1" />
+          <polyline points={curvePts} fill="none" stroke="#56A8F5" stroke-width="2" />
+
+          <!-- Optimal target weight -->
+          <line x1={mapX(bt / (bx || 1))} y1="18" x2={mapX(bt / (bx || 1))} y2="126" stroke="#6AAB73" stroke-dasharray="3 3" stroke-width="1" opacity="0.55" />
+
+          <!-- Step arrow to w_next -->
+          <line x1={cx} y1={cy} x2={nx} y2={ny} stroke="#6AAB73" stroke-width="2" stroke-dasharray="3 2" />
+          <circle cx={cx} cy={cy} r="5.5" fill="#F75464" stroke="#1E1F22" stroke-width="1.5" />
+          <circle cx={nx} cy={ny} r="4" fill="#6AAB73" />
+          <text x="140" y="139" text-anchor="middle" class="axis-txt" fill="#868A91">
+            w = {cur.w.toFixed(2)} → {cur.w_next.toFixed(2)}
+          </text>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+{:else if parsed.mode === 'backprop_2layer' && parsed.backprop2Trace.length > 0}
+  {@const trace = parsed.backprop2Trace}
+  {@const safeIdx = Math.min(activeStepIdx, trace.length - 1)}
+  {@const cur: Backprop2StepState = trace[safeIdx]}
+  {@const maxLoss = Math.max(0.1, trace[0].loss)}
+  {@const sparkPts = trace.map((st, i) => {
+    const px = 22 + (i / Math.max(1, trace.length - 1)) * 236;
+    const py = 92 - (Math.min(maxLoss, st.loss) / maxLoss) * 70;
+    return `${px.toFixed(1)},${py.toFixed(1)}`;
+  }).join(' ')}
+
+  <div class="bp-shell">
+    <div class="bp-hdr">
+      <span class="bp-title">Math Focus · 2-Layer Chain Rule (Output → ReLU → Hidden)</span>
+      <span class="lr-badge">Step {cur.step} · loss = {cur.loss.toFixed(4)}</span>
+    </div>
+
+    <div class="bp-grid">
+      <div class="bp-card">
+        <div class="scrub-row">
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onStepChange(Math.max(0, safeIdx - 1)); }}>◀ Step</button>
+          <span class="step-pill">Step {cur.step} / {trace.length}</span>
+          <button type="button" class="pc-mini-btn" onclick={() => { stopPlay(); onStepChange(Math.min(trace.length - 1, safeIdx + 1)); }}>Step ▶</button>
+          <button type="button" class="pc-mini-btn" onclick={() => togglePlay(trace.length, false)}>{playing ? '⏸' : '▶ Play'}</button>
+        </div>
+
+        <div class="math-lines">
+          <div class="m-row">
+            <span>Out grad:</span>
+            <code>dloss_dy = <strong class="tok-loss">{cur.dloss_dy.toFixed(2)}</strong> -> dw2 = [{cur.dw2.map((v) => v.toFixed(2)).join(', ')}]</code>
+          </div>
+          <div class="m-row">
+            <span>Hidden blame:</span>
+            <code>da1 = [{cur.da1.map((v) => v.toFixed(2)).join(', ')}]</code>
+          </div>
+          <div class="m-row">
+            <span>ReLU gate:</span>
+            <code>dz1 = [{cur.dz1.map((v) => v.toFixed(2)).join(', ')}] {cur.z1.some((z) => z <= 0) ? '(muted ≤0 neuron!)' : '(both active)'}</code>
+          </div>
+          <div class="m-row hl">
+            <span>Layer 1 grad:</span>
+            <code>dw1 = [<strong class="tok-loss">{cur.dw1.map((v) => v.toFixed(2)).join(', ')}</strong>] | db1 = [{cur.db1.map((v) => v.toFixed(2)).join(', ')}]</code>
+          </div>
+        </div>
+      </div>
+
+      <div class="bp-card chart-card">
+        <div class="chart-caption">Loss across 20 gradient steps</div>
+        <svg viewBox="0 0 280 112" class="bowl-svg" role="img" aria-label="2-layer training loss curve">
+          <line x1="22" y1="92" x2="258" y2="92" stroke="#393B40" stroke-width="1" />
+          <polyline points={sparkPts} fill="none" stroke="#6AAB73" stroke-width="2" />
+          <circle
+            cx={22 + (safeIdx / Math.max(1, trace.length - 1)) * 236}
+            cy={92 - (Math.min(maxLoss, cur.loss) / maxLoss) * 70}
+            r="5"
+            fill="#F75464"
+            stroke="#1E1F22"
+            stroke-width="1.5"
+          />
+          <text x="140" y="106" text-anchor="middle" class="axis-txt" fill="#868A91">
+            y_pred={cur.y_pred.toFixed(2)} -> target={(parsed.scalars.y_true ?? 2.0).toFixed(1)}
+          </text>
+        </svg>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
-  .bp-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-    padding: 10px 14px;
-    background: var(--pc-editor);
+  .bp-shell {
+    background: var(--pc-console);
     border-bottom: 1px solid var(--pc-border);
+    padding: 10px 14px 12px;
   }
 
-  @media (min-width: 680px) {
-    .bp-grid {
-      grid-template-columns: 1.32fr 0.88fr;
-    }
-  }
-
-  .bp-card {
-    background: var(--pc-canvas);
-    border: 1px solid var(--pc-border);
-    border-radius: 6px;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .bp-card-head {
+  .bp-hdr {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--pc-text);
-  }
-
-  .bp-step-pill {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--pc-muted);
-  }
-
-  .tok-muted {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    color: var(--pc-muted);
-    font-weight: 500;
-  }
-
-  .math-lines {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.65;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    overflow-x: auto;
-  }
-
-  .m-line {
-    white-space: nowrap;
-  }
-
-  .warn-line {
-    color: var(--role-loss);
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .scrubber-row {
-    display: flex;
-    gap: 6px;
+    margin-bottom: 10px;
     flex-wrap: wrap;
   }
 
-  .pc-btn {
+  .bp-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pc-text);
+  }
+
+  .waste-badge,
+  .warn-badge {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #f75464;
+    background: rgba(247, 84, 100, 0.12);
+    border: 1px solid rgba(247, 84, 100, 0.35);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+
+  .lr-badge {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: #6aab73;
+    background: rgba(106, 171, 115, 0.12);
+    border: 1px solid rgba(106, 171, 115, 0.3);
+    padding: 2px 8px;
+    border-radius: 4px;
+  }
+
+  .bp-grid {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 10px;
+  }
+
+  @media (max-width: 720px) {
+    .bp-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .bp-card {
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    border-radius: 6px;
+    padding: 9px 10px;
+  }
+
+  .scrub-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+
+  .pc-mini-btn {
     border: 1px solid var(--pc-border);
     background: var(--pc-chrome);
     color: var(--pc-text);
-    font-family: var(--font-mono);
-    font-size: 12px;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11.5px;
     font-weight: 600;
-    padding: 4px 10px;
-    border-radius: 5px;
     cursor: pointer;
   }
 
-  .pc-btn:hover:not(:disabled) {
+  .pc-mini-btn:hover {
     background: var(--pc-hover);
   }
 
-  .pc-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
+  .step-pill {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: #56a8f5;
+    padding: 2px 6px;
   }
 
-  .gd-svg {
+  .stat-duo {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .stat-box {
+    border-radius: 5px;
+    padding: 6px 8px;
+    border: 1px solid var(--pc-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .stat-box.good {
+    background: rgba(106, 171, 115, 0.08);
+    border-color: rgba(106, 171, 115, 0.35);
+  }
+
+  .stat-box.bad {
+    background: rgba(247, 84, 100, 0.1);
+    border-color: rgba(247, 84, 100, 0.38);
+  }
+
+  .stat-k {
+    font-size: 11.5px;
+    color: var(--pc-muted);
+  }
+
+  .stat-v {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: #dfe1e5;
+  }
+
+  .try-log {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: rgba(247, 84, 100, 0.08);
+    border-left: 3px solid #f75464;
+    color: var(--pc-text);
+    margin-bottom: 7px;
+  }
+
+  .try-log.kept {
+    background: rgba(106, 171, 115, 0.08);
+    border-left-color: #6aab73;
+  }
+
+  .try-verdict {
+    margin-top: 2px;
+    color: var(--pc-muted);
+  }
+
+  .ineff-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #f2a1a8;
+  }
+
+  .math-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.8px;
+  }
+
+  .m-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    color: var(--pc-muted);
+  }
+
+  .m-row code {
+    font-family: var(--font-mono);
+    color: var(--pc-text);
+    font-size: 11.5px;
+  }
+
+  .m-row.hl {
+    margin-top: 2px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: rgba(229, 192, 123, 0.08);
+  }
+
+  .chart-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .chart-caption {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--pc-muted);
+    margin-bottom: 4px;
+  }
+
+  .bowl-svg {
     width: 100%;
     height: auto;
     display: block;
   }
 
-  .ax-txt {
+  .axis-txt {
     font-family: var(--font-mono);
-    font-size: 12px;
-    fill: var(--pc-muted);
+    font-size: 10.5px;
   }
 </style>

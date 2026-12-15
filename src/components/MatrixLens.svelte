@@ -1,240 +1,270 @@
 <script lang="ts">
+  import type { ParsedNetwork } from '../lib/codeParser';
+
   interface Props {
-    X: number[];
-    W1: number[];
-    b1: number[];
-    z1: number[][];
+    parsed: ParsedNetwork;
     selectedRow: number;
     selectedNeuron: number;
-    onSelect: (row: number, col: number) => void;
+    onSelectRow: (row: number) => void;
+    onSelectNeuron: (col: number) => void;
   }
 
-  let { X, W1, b1, z1, selectedRow, selectedNeuron, onSelect }: Props = $props();
+  let { parsed, selectedRow, selectedNeuron, onSelectRow, onSelectNeuron }: Props = $props();
 
-  const safeRow = $derived(Math.min(selectedRow, Math.max(0, X.length - 1)));
-  const safeCol = $derived(Math.min(selectedNeuron, Math.max(0, W1.length - 1)));
-
-  const ax = $derived(X[safeRow] ?? 0);
-  const aw = $derived(W1[safeCol] ?? 0);
-  const ab = $derived(b1[safeCol] ?? 0);
-  const az = $derived(z1[safeRow]?.[safeCol] ?? (ax * aw + ab));
+  const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '?');
 </script>
 
-<div class="ml-panel">
-  <div class="ml-head">
-    <span class="ml-title">Matrix Lens</span>
-    <span class="ml-shapes">
-      <span class="tok-input">({X.length}×1)</span> @
-      <span class="tok-weight">(1×{W1.length})</span> +
-      <span class="tok-bias">(1×{b1.length})</span> =
-      <span class="tok-output">({z1.length}×{W1.length})</span>
-    </span>
-  </div>
+{#if parsed.mode === 'matrix' && parsed.matrix}
+  {@const m = parsed.matrix}
+  {@const safeRow = Math.min(selectedRow, m.X.length - 1)}
+  {@const safeCol = Math.min(selectedNeuron, m.W1.length - 1)}
+  {@const xv = m.X[safeRow] ?? 0}
+  {@const wv = m.W1[safeCol] ?? 0}
+  {@const bv = m.b1[safeCol] ?? 0}
+  {@const zv = m.z1[safeRow]?.[safeCol] ?? (xv * wv + bv)}
 
-  <div class="ml-grid-row">
-    <!-- X (N x 1) -->
-    <div class="mat-box">
-      <div class="mat-hdr tok-input">X ({X.length}×1)</div>
-      <div class="mat-cells" style="grid-template-columns: 52px;">
-        {#each X as xv, r}
-          <button
-            type="button"
-            class="m-cell"
-            class:lit-x={r === safeRow}
-            onmouseenter={() => onSelect(r, safeCol)}
-            onclick={() => onSelect(r, safeCol)}
-          >
-            {xv.toFixed(1)}
-          </button>
-        {/each}
-      </div>
+  <div class="lens-shell">
+    <div class="lens-hdr">
+      <span class="lens-title">Matrix Lens · Pure Python 2D Lists (Click any row/col)</span>
+      <span class="lens-shape">({m.X.length}×1) · (1×{m.W1.length}) → ({m.X.length}×{m.W1.length})</span>
     </div>
 
-    <span class="op">@</span>
-
-    <!-- W1 (1 x H) -->
-    <div class="mat-box">
-      <div class="mat-hdr tok-weight">W1 (1×{W1.length})</div>
-      <div class="mat-cells" style={`grid-template-columns: repeat(${W1.length}, 52px);`}>
-        {#each W1 as wv, c}
-          <button
-            type="button"
-            class="m-cell"
-            class:lit-w={c === safeCol}
-            onmouseenter={() => onSelect(safeRow, c)}
-            onclick={() => onSelect(safeRow, c)}
-          >
-            {wv.toFixed(1)}
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <span class="op">+</span>
-
-    <!-- b1 (1 x H) -->
-    <div class="mat-box">
-      <div class="mat-hdr tok-bias">b1 (1×{b1.length})</div>
-      <div class="mat-cells" style={`grid-template-columns: repeat(${b1.length}, 52px);`}>
-        {#each b1 as bv, c}
-          <button
-            type="button"
-            class="m-cell"
-            class:lit-b={c === safeCol}
-            onmouseenter={() => onSelect(safeRow, c)}
-            onclick={() => onSelect(safeRow, c)}
-          >
-            {bv >= 0 ? '+' : ''}{bv.toFixed(1)}
-          </button>
-        {/each}
-      </div>
-    </div>
-
-    <span class="op">=</span>
-
-    <!-- z1 (N x H) -->
-    <div class="mat-box">
-      <div class="mat-hdr tok-output">z1 ({z1.length}×{W1.length})</div>
-      <div class="mat-cells" style={`grid-template-columns: repeat(${W1.length}, 56px);`}>
-        {#each z1 as rowVals, r}
-          {#each rowVals as zv, c}
+    <div class="lens-grids">
+      <div class="mat-card">
+        <div class="mat-name tok-input">X [{m.X.length}×1]</div>
+        <div class="mat-col">
+          {#each m.X as val, r}
             <button
               type="button"
-              class="m-cell"
-              class:lit-z={r === safeRow && c === safeCol}
-              onmouseenter={() => onSelect(r, c)}
-              onclick={() => onSelect(r, c)}
+              class="mat-cell cell-input"
+              class:active={r === safeRow}
+              onclick={() => onSelectRow(r)}
             >
-              {zv.toFixed(2)}
+              {fmt(val, 1)}
             </button>
           {/each}
-        {/each}
+        </div>
+      </div>
+
+      <span class="op-sym">·</span>
+
+      <div class="mat-card">
+        <div class="mat-name tok-weight">W1 [1×{m.W1.length}]</div>
+        <div class="mat-row">
+          {#each m.W1 as val, c}
+            <button
+              type="button"
+              class="mat-cell cell-weight"
+              class:active={c === safeCol}
+              onclick={() => onSelectNeuron(c)}
+            >
+              {fmt(val, 1)}
+            </button>
+          {/each}
+        </div>
+        <div class="mat-sub">
+          <span class="tok-bias">b1</span> = [{m.b1.map((v) => fmt(v, 1)).join(', ')}]
+        </div>
+      </div>
+
+      <span class="op-sym">=</span>
+
+      <div class="mat-card">
+        <div class="mat-name tok-output">z1 [{m.X.length}×{m.W1.length}]</div>
+        <div class="mat-2d">
+          {#each m.z1 as rowVals, r}
+            <div class="mat-row">
+              {#each rowVals as val, c}
+                <button
+                  type="button"
+                  class="mat-cell cell-out"
+                  class:active={r === safeRow && c === safeCol}
+                  class:row-hilite={r === safeRow}
+                  class:col-hilite={c === safeCol}
+                  onclick={() => {
+                    onSelectRow(r);
+                    onSelectNeuron(c);
+                  }}
+                >
+                  {fmt(val, 2)}
+                </button>
+              {/each}
+            </div>
+          {/each}
+        </div>
       </div>
     </div>
-  </div>
 
-  <div class="ml-readout">
-    Column {safeCol + 1} of <span class="tok-weight">W1</span> &amp; <span class="tok-bias">b1</span> = Neuron h{safeCol + 1}
-    &nbsp;|&nbsp;
-    <span class="tok-input">{ax.toFixed(1)}</span> *
-    <span class="tok-weight">{aw.toFixed(1)}</span> +
-    (<span class="tok-bias">{ab.toFixed(1)}</span>) =
-    <span class="tok-output">{az.toFixed(2)}</span>
+    <div class="lens-explain">
+      <code>z1[{safeRow}][{safeCol}]</code> =
+      <span class="tok-input">{fmt(xv, 1)}</span> ×
+      <span class="tok-weight">{fmt(wv, 1)}</span>
+      {bv >= 0 ? ' + ' : ' - '}
+      <span class="tok-bias">{fmt(Math.abs(bv), 1)}</span>
+      = <strong class="tok-output">{fmt(zv, 2)}</strong>
+      <span class="muted-note"> (Row {safeRow}, Neuron h{safeCol + 1})</span>
+    </div>
   </div>
-</div>
+{:else if parsed.mode === 'mlp_sin'}
+  {@const H = parsed.mlpSummary.H}
+  {@const N = parsed.mlpSummary.n}
+  <div class="lens-shell compact">
+    <div class="lens-hdr">
+      <span class="lens-title">List Shapes · Pure Python (1 → {H} → 1)</span>
+      <span class="lens-shape">No NumPy!</span>
+    </div>
+    <div class="shape-pills">
+      <span class="shape-pill"><span class="tok-input">xs</span> len({N})</span>
+      <span class="shape-pill"><span class="tok-weight">w1</span> len({H})</span>
+      <span class="shape-pill"><span class="tok-bias">b1</span> len({H})</span>
+      <span class="shape-pill"><span class="tok-weight">w2</span> len({H})</span>
+      <span class="shape-pill"><span class="tok-output">preds</span> len({N})</span>
+    </div>
+  </div>
+{/if}
 
 <style>
-  .ml-panel {
-    padding: 10px 14px 12px;
-    background: var(--pc-editor);
+  .lens-shell {
+    background: var(--pc-console);
     border-bottom: 1px solid var(--pc-border);
+    padding: 10px 14px 12px;
   }
 
-  .ml-head {
+  .lens-shell.compact {
+    padding: 9px 14px;
+  }
+
+  .lens-hdr {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     margin-bottom: 10px;
+    flex-wrap: wrap;
   }
 
-  .ml-title {
-    font-size: 12.5px;
+  .lens-title {
+    font-size: 12px;
     font-weight: 600;
     color: var(--pc-text);
   }
 
-  .ml-shapes {
+  .lens-shape {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 11.5px;
+    color: #2aacb8;
+  }
+
+  .lens-grids {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .mat-card {
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    border-radius: 6px;
+    padding: 8px;
+  }
+
+  .mat-name {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+
+  .mat-sub {
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
     color: var(--pc-muted);
   }
 
-  .ml-grid-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    overflow-x: auto;
-    padding: 4px 0;
-  }
-
-  .mat-box {
+  .mat-col,
+  .mat-2d {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 4px;
   }
 
-  .mat-hdr {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    font-weight: 600;
+  .mat-row {
+    display: flex;
+    gap: 4px;
   }
 
-  .mat-cells {
-    display: grid;
-    gap: 3px;
-  }
-
-  .m-cell {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    padding: 4px 3px;
+  .mat-cell {
+    min-width: 44px;
+    padding: 4px 6px;
     border-radius: 4px;
     border: 1px solid var(--pc-border);
     background: var(--pc-chrome);
     color: var(--pc-text);
+    font-family: var(--font-mono);
+    font-size: 12px;
     cursor: pointer;
     text-align: center;
   }
 
-  .m-cell.lit-x {
+  .mat-cell.row-hilite,
+  .mat-cell.col-hilite {
+    border-color: rgba(106, 171, 115, 0.45);
+  }
+
+  .mat-cell.active {
+    background: rgba(106, 171, 115, 0.22);
+    border-color: #6aab73;
+    color: #ffffff;
+    font-weight: 700;
+  }
+
+  .cell-input.active {
     background: rgba(86, 168, 245, 0.22);
-    border-color: var(--role-input);
-    color: var(--role-input);
-    font-weight: 700;
+    border-color: #56a8f5;
   }
 
-  .m-cell.lit-w {
-    background: rgba(207, 142, 109, 0.24);
-    border-color: var(--role-weight);
-    color: var(--role-weight);
-    font-weight: 700;
+  .cell-weight.active {
+    background: rgba(207, 142, 109, 0.22);
+    border-color: #cf8e6d;
   }
 
-  .m-cell.lit-b {
-    background: rgba(42, 172, 184, 0.24);
-    border-color: var(--role-bias);
-    color: var(--role-bias);
-    font-weight: 700;
-  }
-
-  .m-cell.lit-z {
-    background: rgba(106, 171, 115, 0.24);
-    border-color: var(--role-output);
-    color: var(--role-output);
-    font-weight: 700;
-  }
-
-  .op {
+  .op-sym {
     font-family: var(--font-mono);
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 700;
     color: var(--pc-muted);
   }
 
-  .ml-readout {
+  .lens-explain {
     margin-top: 10px;
-    padding: 6px 10px;
-    border-radius: 5px;
-    background: var(--pc-canvas);
-    border: 1px solid var(--pc-border);
     font-family: var(--font-mono);
     font-size: 12px;
     color: var(--pc-text);
-    text-align: center;
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    border-radius: 5px;
+    padding: 6px 10px;
+  }
+
+  .muted-note {
+    color: var(--pc-muted);
+  }
+
+  .shape-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .shape-pill {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    padding: 4px 8px;
+    border-radius: 5px;
+    color: var(--pc-text);
   }
 </style>

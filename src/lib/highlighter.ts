@@ -1,25 +1,45 @@
 // Role-aware Python syntax tokenizer using the synced 5-role NN variable palette.
 
-const INPUT_VARS = new Set(['x', 'X', 'data_x']);
-const WEIGHT_VARS = new Set(['w', 'w1', 'w2', 'v1', 'v2', 'W1', 'W2', 'w_try']);
-const BIAS_VARS = new Set(['b', 'b1', 'b2', 'b_out']);
-const OUTPUT_VARS = new Set(['z', 'z1', 'a', 'a1', 'a2', 'relu', 'forward', 'output', 'y_pred', 'pred']);
+const INPUT_VARS = new Set(['x', 'X', 'xs', 'data_x', 'row']);
+const WEIGHT_VARS = new Set(['w', 'w1', 'w2', 'v1', 'v2', 'W1', 'W2', 'weights', 'w_try']);
+const BIAS_VARS = new Set(['b', 'b1', 'b2', 'b_out', 'biases']);
+const OUTPUT_VARS = new Set([
+  'z',
+  'z1',
+  'a',
+  'a1',
+  'a2',
+  'relu',
+  'forward',
+  'output',
+  'outputs',
+  'out_row',
+  'y_pred',
+  'pred',
+  'preds',
+]);
 const LOSS_VARS = new Set([
   'loss',
   'loss_try',
+  'total_loss',
+  'diff',
   'dloss_dy',
   'dw',
   'db',
   'dz',
   'dz1',
   'da1',
-  'dW1',
+  'dw1',
   'db1',
-  'dW2',
+  'dw2',
   'db2',
+  'dW1',
+  'dW2',
+  'kept',
+  'wasted',
 ]);
 const LR_VARS = new Set(['lr']);
-const TARGET_VARS = new Set(['y_true', 'data_y']);
+const TARGET_VARS = new Set(['y_true', 'ys', 'data_y']);
 const KEYWORDS = new Set([
   'import',
   'as',
@@ -38,6 +58,8 @@ const KEYWORDS = new Set([
   'float',
   'int',
   'max',
+  'sum',
+  'round',
   'True',
   'False',
   'None',

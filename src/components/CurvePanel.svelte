@@ -1,382 +1,411 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { ParsedNetwork } from '../lib/codeParser';
-  import type { PySnapshot } from '../lib/pyodideClient';
 
   interface Props {
     parsed: ParsedNetwork;
-    snapshot: PySnapshot | null;
   }
 
-  let { parsed, snapshot }: Props = $props();
+  let { parsed }: Props = $props();
 
-  // ---- Step 7 sin(x) MLP live canvas engine ----
-  const N = 60;
-  const xs = Array.from({ length: N }, (_, i) => -Math.PI + (i / (N - 1)) * (2 * Math.PI));
-  const ysTrue = xs.map((x) => Math.sin(x));
-
-  function mulberry32(seed: number) {
-    let a = seed >>> 0;
-    return () => {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function randn(rng: () => number): number {
-    const u1 = Math.max(1e-7, rng());
-    const u2 = rng();
-    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-  }
-
-  let isTraining = $state(false);
+  // Interactive JS MLP sandbox state for Lesson 11 (H hidden ReLU neurons fitting sin(x))
+  let activeH = $state(20);
   let epoch = $state(0);
-  let mseLoss = $state(0.5);
-  let preds = $state<number[]>(xs.map(() => 0));
-  let pieceCurves = $state<number[][]>([]);
-  let lastSnapshotUsed = $state(false);
+  let currentLoss = $state(0.5);
+  let training = $state(false);
+  let trainTimer: ReturnType<typeof setInterval> | null = null;
 
-  let W1 = new Float64Array(0);
-  let b1 = new Float64Array(0);
-  let W2 = new Float64Array(0);
-  let b2 = 0;
-  let activeH = $state(32);
-  let rafId: number | null = null;
+  const N_TRAIN = 48;
+  const xsTrain = Array.from({ length: N_TRAIN }, (_, i) => -Math.PI + (i / (N_TRAIN - 1)) * 2 * Math.PI);
+  const ysTrain = xsTrain.map((x) => Math.sin(x));
 
-  function stopTraining() {
-    isTraining = false;
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
+  let w1 = $state<number[]>([]);
+  let b1 = $state<number[]>([]);
+  let w2 = $state<number[]>([]);
+  let b2 = $state(0);
 
-  function initMlp(H: number) {
-    stopTraining();
-    activeH = H;
-    lastSnapshotUsed = false;
-    const rng = mulberry32(7);
-    W1 = new Float64Array(H);
-    b1 = new Float64Array(H);
-    W2 = new Float64Array(H);
-    b2 = 0;
-
+  const initWeights = (H: number) => {
+    const nw1: number[] = [];
+    const nb1: number[] = [];
+    const nw2: number[] = [];
     for (let j = 0; j < H; j++) {
-      W1[j] = randn(rng) * 0.6;
-      b1[j] = (rng() * 2 - 1) * 1.5;
-      W2[j] = randn(rng) * 0.25;
+      // Spread deterministic initial hinges across [-pi, pi] for clean fast convergence
+      nw1.push((j % 2 === 0 ? 1 : -1) * (0.7 + ((j * 17) % 10) * 0.08));
+      nb1.push(-Math.PI + ((j + 0.5) / H) * 2 * Math.PI);
+      nw2.push((j % 2 === 0 ? 1 : -1) * 0.18);
     }
+    w1 = nw1;
+    b1 = nb1;
+    w2 = nw2;
+    b2 = 0;
     epoch = 0;
-    evaluateMlp();
-  }
+    currentLoss = evalLoss(nw1, nb1, nw2, 0);
+  };
 
-  function evaluateMlp() {
-    const H = activeH;
-    const out = new Array<number>(N);
-    const pieces: number[][] = [];
-    const limit = Math.min(H, 10);
-    for (let j = 0; j < limit; j++) pieces.push(new Array<number>(N));
-
-    let sumSq = 0;
-    for (let i = 0; i < N; i++) {
-      const x = xs[i];
-      let y = b2;
-      for (let j = 0; j < H; j++) {
-        const z = W1[j] * x + b1[j];
-        const contrib = z > 0 ? W2[j] * z : 0;
-        y += contrib;
-        if (j < limit) pieces[j][i] = contrib;
-      }
-      out[i] = y;
-      sumSq += (y - ysTrue[i]) ** 2;
+  const forwardOne = (x: number, lw1: number[], lb1: number[], lw2: number[], lb2: number) => {
+    let sum = lb2;
+    for (let j = 0; j < lw1.length; j++) {
+      const z = lw1[j] * x + lb1[j];
+      if (z > 0) sum += z * lw2[j];
     }
-    preds = out;
-    pieceCurves = pieces;
-    mseLoss = sumSq / N;
-  }
+    return sum;
+  };
 
-  function trainChunk(count: number) {
-    const H = activeH;
-    const lr = Math.max(0.001, Math.min(0.1, parsed.mlpSummary.lr || 0.01));
-    const dW1 = new Float64Array(H);
-    const db1 = new Float64Array(H);
-    const dW2 = new Float64Array(H);
-    const z1 = new Float64Array(H);
-    const a1 = new Float64Array(H);
+  const evalLoss = (lw1: number[], lb1: number[], lw2: number[], lb2: number) => {
+    let tot = 0;
+    for (let i = 0; i < N_TRAIN; i++) {
+      const diff = forwardOne(xsTrain[i], lw1, lb1, lw2, lb2) - ysTrain[i];
+      tot += diff * diff;
+    }
+    return tot / N_TRAIN;
+  };
 
-    for (let s = 0; s < count; s++) {
-      dW1.fill(0);
-      db1.fill(0);
-      dW2.fill(0);
+  const stepTrain = (iters: number, lrVal: number) => {
+    const H = w1.length;
+    if (H === 0) return;
+    const nw1 = [...w1];
+    const nb1 = [...b1];
+    const nw2 = [...w2];
+    let nb2 = b2;
+    const lrUse = Math.max(0.004, Math.min(0.05, lrVal));
+
+    for (let it = 0; it < iters; it++) {
+      const dw1 = new Array(H).fill(0);
+      const db1 = new Array(H).fill(0);
+      const dw2 = new Array(H).fill(0);
       let db2 = 0;
-      for (let i = 0; i < N; i++) {
-        const x = xs[i];
-        let y = b2;
+
+      for (let i = 0; i < N_TRAIN; i++) {
+        const x = xsTrain[i];
+        const y = ysTrain[i];
+        const z1: number[] = new Array(H);
+        const a1: number[] = new Array(H);
+        let yp = nb2;
         for (let j = 0; j < H; j++) {
-          const z = W1[j] * x + b1[j];
+          const z = nw1[j] * x + nb1[j];
           z1[j] = z;
           const a = z > 0 ? z : 0;
           a1[j] = a;
-          y += a * W2[j];
+          yp += a * nw2[j];
         }
-        const dloss = (2 * (y - ysTrue[i])) / N;
-        db2 += dloss;
+        const dl = (2 * (yp - y)) / N_TRAIN;
+        db2 += dl;
         for (let j = 0; j < H; j++) {
-          dW2[j] += a1[j] * dloss;
+          dw2[j] += a1[j] * dl;
           if (z1[j] > 0) {
-            const dz = dloss * W2[j];
-            dW1[j] += x * dz;
+            const dz = dl * nw2[j];
+            dw1[j] += x * dz;
             db1[j] += dz;
           }
         }
       }
-      for (let j = 0; j < H; j++) {
-        W1[j] -= lr * dW1[j];
-        b1[j] -= lr * db1[j];
-        W2[j] -= lr * dW2[j];
-      }
-      b2 -= lr * db2;
-      epoch += 1;
-    }
-    lastSnapshotUsed = false;
-    evaluateMlp();
-  }
 
-  function loop() {
-    if (!isTraining) return;
-    trainChunk(25);
-    if (epoch >= 3000 || !Number.isFinite(mseLoss)) {
-      stopTraining();
+      for (let j = 0; j < H; j++) {
+        nw1[j] -= lrUse * dw1[j];
+        nb1[j] -= lrUse * db1[j];
+        nw2[j] -= lrUse * dw2[j];
+      }
+      nb2 -= lrUse * db2;
+    }
+
+    w1 = nw1;
+    b1 = nb1;
+    w2 = nw2;
+    b2 = nb2;
+    epoch += iters;
+    currentLoss = evalLoss(nw1, nb1, nw2, nb2);
+  };
+
+  const stopTrain = () => {
+    training = false;
+    if (trainTimer) {
+      clearInterval(trainTimer);
+      trainTimer = null;
+    }
+  };
+
+  const toggleTrain = () => {
+    if (training) {
+      stopTrain();
       return;
     }
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function toggleTrain() {
-    if (isTraining) stopTraining();
-    else {
-      if (lastSnapshotUsed) initMlp(parsed.mlpSummary.H);
-      isTraining = true;
-      rafId = requestAnimationFrame(loop);
-    }
-  }
+    training = true;
+    trainTimer = setInterval(() => {
+      stepTrain(25, parsed.mlpSummary.lr);
+      if (epoch >= 2500) stopTrain();
+    }, 55);
+  };
 
   onMount(() => {
-    initMlp(parsed.mlpSummary.H);
-    return () => stopTraining();
+    activeH = parsed.mlpSummary.H || 20;
+    initWeights(activeH);
+    stepTrain(350, 0.018);
+    return () => stopTrain();
   });
 
-  // Sync if user edits H in code
-  $effect(() => {
-    const codeH = parsed.mlpSummary.H;
-    if (parsed.mode === 'mlp_sin' && codeH !== activeH) {
-      initMlp(codeH);
-    }
-  });
-
-  // Reflect actual Pyodide output arrays whenever Step 7 Run completes
-  $effect(() => {
-    const arrs = snapshot?._arrays as Record<string, unknown> | undefined;
-    if (parsed.mode === 'mlp_sin' && arrs && Array.isArray(arrs.pred)) {
-      const pyPred = (arrs.pred as number[][]).map((row) => (Array.isArray(row) ? Number(row[0]) : Number(row)));
-      if (pyPred.length === N) {
-        stopTraining();
-        preds = pyPred;
-        mseLoss = typeof snapshot?.loss === 'number' ? snapshot.loss : mseLoss;
-        epoch = 3000;
-        lastSnapshotUsed = true;
-      }
-    }
-  });
-
-  // Plot geometry for Step 4 ReLU curve
-  const W = 520;
-  const H = 174;
-  const pad = { top: 14, right: 18, bottom: 26, left: 36 };
-  const pW = W - pad.left - pad.right;
-  const pH = H - pad.top - pad.bottom;
-
-  const rx = (v: number) => pad.left + ((v + 2.5) / 6.0) * pW;
-  const ry = (v: number) => pad.top + ((5.5 - Math.max(-3.5, Math.min(5.5, v))) / 9.0) * pH;
-
-  function buildReluPath(fn: (x: number) => number): string {
-    const pts: string[] = [];
-    for (let i = 0; i <= 90; i++) {
-      const xi = -2.5 + (i / 90) * 6.0;
-      pts.push(`${i === 0 ? 'M' : 'L'} ${rx(xi).toFixed(1)} ${ry(fn(xi)).toFixed(1)}`);
-    }
-    return pts.join(' ');
-  }
-
-  // Plot geometry for Step 7 sin(x)
-  const sx = (v: number) => pad.left + ((v + Math.PI) / (2 * Math.PI)) * pW;
-  const sy = (v: number) => pad.top + ((1.4 - Math.max(-1.5, Math.min(1.5, v))) / 2.8) * pH;
-  const toSinPath = (arr: number[]) =>
-    arr.map((v, i) => `${i === 0 ? 'M' : 'L'} ${sx(xs[i]).toFixed(1)} ${sy(v).toFixed(1)}`).join(' ');
-  const targetSinPath = toSinPath(ysTrue);
+  // Coordinate helpers for curve SVG (280 x 146)
+  const mapX = (xv: number, xMin: number, xMax: number) => 28 + ((xv - xMin) / (xMax - xMin)) * 234;
+  const mapY = (yv: number, yMin: number, yMax: number) => 126 - ((yv - yMin) / (yMax - yMin)) * 104;
 </script>
 
-<div class="cp-panel">
-  {#if parsed.mode === 'relu_curve' && parsed.reluCurve}
-    {@const rc = parsed.reluCurve}
-    {@const rawPath = buildReluPath((x) => rc.w * x + rc.b)}
-    {@const outPath = buildReluPath((x) => { const z = rc.w * x + rc.b; return rc.useRelu ? Math.max(0, z) : z; })}
-    <div class="cp-head">
-      <span>ReLU + Bias Curve · y = {rc.useRelu ? 'ReLU(' : ''}{rc.w.toFixed(1)}x {rc.b >= 0 ? '+' : '-'} {Math.abs(rc.b).toFixed(1)}{rc.useRelu ? ')' : ''}</span>
-      {#if rc.useRelu && rc.hingeX !== null}
-        <span class="tok-bias">bend at x = {rc.hingeX.toFixed(2)}</span>
-      {:else if !rc.useRelu}
-        <span class="tok-weight">no ReLU = straight line</span>
+{#if parsed.mode === 'relu_curve' && parsed.reluCurve}
+  {@const rc = parsed.reluCurve}
+  {@const ptsLinear = Array.from({ length: 40 }, (_, i) => {
+    const xv = -3 + (i / 39) * 7;
+    const yv = Math.max(-4, Math.min(7, rc.w * xv + rc.b));
+    return `${mapX(xv, -3, 4).toFixed(1)},${mapY(yv, -4, 7).toFixed(1)}`;
+  }).join(' ')}
+  {@const ptsRelu = Array.from({ length: 70 }, (_, i) => {
+    const xv = -3 + (i / 69) * 7;
+    const yv = Math.max(-4, Math.min(7, rc.useRelu ? Math.max(0, rc.w * xv + rc.b) : rc.w * xv + rc.b));
+    return `${mapX(xv, -3, 4).toFixed(1)},${mapY(yv, -4, 7).toFixed(1)}`;
+  }).join(' ')}
+  {@const hx = rc.hingeX !== null && rc.hingeX >= -3 && rc.hingeX <= 4 ? rc.hingeX : null}
+
+  <div class="curve-shell">
+    <div class="curve-hdr">
+      <span class="curve-title">ReLU + Bias Hinge Curve</span>
+      {#if !rc.hasBias}
+        <span class="hinge-badge muted">No bias b -> hinge stuck at x = 0.0</span>
+      {:else if hx !== null}
+        <span class="hinge-badge">Bias b = {rc.b.toFixed(1)} slides bend to x = {hx.toFixed(2)}</span>
       {/if}
     </div>
 
-    <svg viewBox={`0 0 ${W} ${H}`} class="cp-svg" role="img" aria-label="ReLU and bias curve">
-      <clipPath id="clip-relu-c"><rect x={pad.left} y={pad.top} width={pW} height={pH} /></clipPath>
-      <line x1={pad.left} y1={ry(0)} x2={W - pad.right} y2={ry(0)} stroke="#393B40" />
-      <line x1={rx(0)} y1={pad.top} x2={rx(0)} y2={H - pad.bottom} stroke="#393B40" />
+    <svg viewBox="0 0 280 144" class="curve-svg" role="img" aria-label="ReLU hinge plot">
+      <!-- Zero axes -->
+      <line x1="28" y1={mapY(0, -4, 7)} x2="262" y2={mapY(0, -4, 7)} stroke="#393B40" stroke-width="1" />
+      <line x1={mapX(0, -3, 4)} y1="18" x2={mapX(0, -3, 4)} y2="128" stroke="#393B40" stroke-width="1" />
 
-      {#each [-2, -1, 0, 1, 2, 3] as tx}
-        <text x={rx(tx)} y={H - 8} text-anchor="middle" class="ax-txt">{tx}</text>
-      {/each}
-      {#each [-2, 0, 2, 4] as ty}
-        <text x={pad.left - 8} y={ry(ty) + 4} text-anchor="end" class="ax-txt">{ty}</text>
-      {/each}
+      {#if rc.useRelu}
+        <polyline points={ptsLinear} fill="none" stroke="#7A7E85" stroke-width="1.4" stroke-dasharray="4 3" />
+      {/if}
+      <polyline points={ptsRelu} fill="none" stroke="#6AAB73" stroke-width="2.6" />
 
-      <g clip-path="url(#clip-relu-c)">
-        {#if rc.useRelu}
-          <path d={rawPath} fill="none" stroke="#CF8E6D" stroke-width="1.5" stroke-dasharray="4 4" opacity="0.55" />
-        {/if}
-        <path d={outPath} fill="none" stroke="#6AAB73" stroke-width="2.6" />
-
-        {#each rc.sampleX as xv}
-          {@const zv = rc.w * xv + rc.b}
-          {@const yv = rc.useRelu ? Math.max(0, zv) : zv}
-          <circle cx={rx(xv)} cy={ry(yv)} r="3.2" fill="#6AAB73" />
-        {/each}
-
-        {#if rc.useRelu && rc.hingeX !== null && rc.hingeX >= -2.5 && rc.hingeX <= 3.5}
-          <circle cx={rx(rc.hingeX)} cy={ry(0)} r="5.5" fill="#2AACB8" stroke="#1E1F22" stroke-width="1.5" />
-        {/if}
-      </g>
+      {#if hx !== null && rc.useRelu}
+        <circle cx={mapX(hx, -3, 4)} cy={mapY(0, -4, 7)} r="5" fill="#2AACB8" stroke="#1E1F22" stroke-width="1.5" />
+        <text x={mapX(hx, -3, 4)} y="139" text-anchor="middle" class="axis-txt" fill="#2AACB8">
+          x={hx.toFixed(2)}
+        </text>
+      {/if}
     </svg>
-  {:else}
-    <div class="cp-head">
-      <div class="cp-title-row">
-        <span>sin(x) Fit ({activeH} ReLU pieces)</span>
-        <span class="cp-metrics">
-          epoch <strong>{epoch}</strong> · <span class="tok-loss">loss {Number.isFinite(mseLoss) ? mseLoss.toFixed(4) : 'NaN'}</span>
-        </span>
-      </div>
-      <div class="cp-btns">
-        <button id="mlp-train-btn" type="button" class="pc-btn-green" onclick={toggleTrain}>
-          {isTraining ? 'Pause' : epoch === 0 ? 'Train Live' : 'Resume'}
+  </div>
+
+{:else if parsed.mode === 'two_layer_list' && parsed.twoLayer}
+  {@const t = parsed.twoLayer}
+  {@const xMin = -2.0}
+  {@const xMax = 3.0}
+  {@const yMin = -2.5}
+  {@const yMax = 2.5}
+  {@const sumPts = Array.from({ length: 60 }, (_, i) => {
+    const xv = xMin + (i / 59) * (xMax - xMin);
+    let yv = t.b2;
+    for (let j = 0; j < t.w1.length; j++) {
+      const a = Math.max(0, xv * t.w1[j] + (t.b1[j] ?? 0));
+      yv += a * (t.w2[j] ?? 0);
+    }
+    return `${mapX(xv, xMin, xMax).toFixed(1)},${mapY(Math.max(yMin, Math.min(yMax, yv)), yMin, yMax).toFixed(1)}`;
+  }).join(' ')}
+
+  <div class="curve-shell">
+    <div class="curve-hdr">
+      <span class="curve-title">2-Layer Curve · ReLU Hinges Fold Into a Tent</span>
+      <span class="hinge-badge">Dashed: individual neurons · Solid: combined y_pred</span>
+    </div>
+
+    <svg viewBox="0 0 280 144" class="curve-svg" role="img" aria-label="2-layer combined tent curve">
+      <line x1="28" y1={mapY(0, yMin, yMax)} x2="262" y2={mapY(0, yMin, yMax)} stroke="#393B40" stroke-width="1" />
+      <line x1={mapX(0, xMin, xMax)} y1="18" x2={mapX(0, xMin, xMax)} y2="128" stroke="#393B40" stroke-width="1" />
+
+      {#each t.w1 as w1j, j}
+        {@const ptsPart = Array.from({ length: 50 }, (_, i) => {
+          const xv = xMin + (i / 49) * (xMax - xMin);
+          const a = Math.max(0, xv * w1j + (t.b1[j] ?? 0));
+          const contrib = a * (t.w2[j] ?? 0);
+          return `${mapX(xv, xMin, xMax).toFixed(1)},${mapY(Math.max(yMin, Math.min(yMax, contrib)), yMin, yMax).toFixed(1)}`;
+        }).join(' ')}
+        <polyline
+          points={ptsPart}
+          fill="none"
+          stroke={j % 2 === 0 ? '#2AACB8' : '#CF8E6D'}
+          stroke-width="1.4"
+          stroke-dasharray="3 3"
+          opacity="0.7"
+        />
+      {/each}
+
+      {#if t.y_pred !== null}
+        <polyline points={sumPts} fill="none" stroke="#6AAB73" stroke-width="2.6" />
+        <circle
+          cx={mapX(Math.max(xMin, Math.min(xMax, t.x)), xMin, xMax)}
+          cy={mapY(Math.max(yMin, Math.min(yMax, t.y_pred)), yMin, yMax)}
+          r="4.5"
+          fill="#56A8F5"
+          stroke="#1E1F22"
+          stroke-width="1.4"
+        />
+      {/if}
+    </svg>
+  </div>
+
+{:else if parsed.mode === 'mlp_sin'}
+  {@const hasPyRun = Boolean(parsed.mlpSummary.xs && parsed.mlpSummary.preds && parsed.mlpSummary.xs.length > 4)}
+  {@const sinPts = Array.from({ length: 64 }, (_, i) => {
+    const xv = -Math.PI + (i / 63) * 2 * Math.PI;
+    return `${mapX(xv, -Math.PI, Math.PI).toFixed(1)},${mapY(Math.sin(xv), -1.35, 1.35).toFixed(1)}`;
+  }).join(' ')}
+  {@const predPts = hasPyRun
+    ? parsed.mlpSummary.xs!
+        .map((xv, i) => {
+          const yv = Math.max(-1.35, Math.min(1.35, parsed.mlpSummary.preds![i] ?? 0));
+          return `${mapX(xv, -Math.PI, Math.PI).toFixed(1)},${mapY(yv, -1.35, 1.35).toFixed(1)}`;
+        })
+        .join(' ')
+    : Array.from({ length: 64 }, (_, i) => {
+        const xv = -Math.PI + (i / 63) * 2 * Math.PI;
+        const yv = Math.max(-1.35, Math.min(1.35, forwardOne(xv, w1, b1, w2, b2)));
+        return `${mapX(xv, -Math.PI, Math.PI).toFixed(1)},${mapY(yv, -1.35, 1.35).toFixed(1)}`;
+      }).join(' ')}
+
+  <div class="curve-shell">
+    <div class="curve-hdr">
+      <span class="curve-title">sin(x) Fit · {hasPyRun ? 'From Pure Python Run!' : 'Live ReLU Sandbox'}</span>
+      {#if hasPyRun}
+        <span class="hinge-badge">Python preds plotted ({parsed.mlpSummary.preds?.length} pts)</span>
+      {:else}
+        <span class="hinge-badge">Epoch {epoch} · MSE {currentLoss.toFixed(4)}</span>
+      {/if}
+    </div>
+
+    {#if !hasPyRun}
+      <div class="mlp-controls">
+        <label class="h-slider">
+          <span>H = {activeH}</span>
+          <input
+            type="range"
+            min="4"
+            max="32"
+            step="2"
+            value={activeH}
+            oninput={(e) => {
+              stopTrain();
+              activeH = parseInt((e.target as HTMLInputElement).value, 10);
+              initWeights(activeH);
+            }}
+          />
+        </label>
+        <button type="button" class="pc-mini-btn green" onclick={toggleTrain}>
+          {training ? '⏸ Pause' : '▶ Train Live'}
         </button>
-        <button id="mlp-reset-btn" type="button" class="pc-btn" onclick={() => initMlp(parsed.mlpSummary.H)}>
+        <button
+          type="button"
+          class="pc-mini-btn"
+          onclick={() => {
+            stopTrain();
+            initWeights(activeH);
+          }}
+        >
           Reset
         </button>
       </div>
-    </div>
+    {/if}
 
-    <svg viewBox={`0 0 ${W} ${H}`} class="cp-svg" role="img" aria-label="MLP fitting sin(x)">
-      <clipPath id="clip-sin-c"><rect x={pad.left} y={pad.top} width={pW} height={pH} /></clipPath>
-      <line x1={pad.left} y1={sy(0)} x2={W - pad.right} y2={sy(0)} stroke="#393B40" />
-      <line x1={sx(0)} y1={pad.top} x2={sx(0)} y2={H - pad.bottom} stroke="#393B40" />
-
-      <text x={sx(-Math.PI)} y={H - 8} text-anchor="middle" class="ax-txt">-π</text>
-      <text x={sx(0)} y={H - 8} text-anchor="middle" class="ax-txt">0</text>
-      <text x={sx(Math.PI)} y={H - 8} text-anchor="middle" class="ax-txt">π</text>
-      {#each [-1, 0, 1] as ty}
-        <text x={pad.left - 8} y={sy(ty) + 4} text-anchor="end" class="ax-txt">{ty}</text>
-      {/each}
-
-      <g clip-path="url(#clip-sin-c)">
-        {#if !lastSnapshotUsed}
-          {#each pieceCurves as pc}
-            <path d={toSinPath(pc)} fill="none" stroke="#CF8E6D" stroke-width="1" opacity="0.28" />
-          {/each}
-        {/if}
-        <path d={targetSinPath} fill="none" stroke="#9AA7B0" stroke-width="1.8" stroke-dasharray="5 4" />
-        <path d={toSinPath(preds)} fill="none" stroke="#6AAB73" stroke-width="2.6" />
-      </g>
+    <svg viewBox="0 0 280 144" class="curve-svg" role="img" aria-label="MLP fitting sin(x)">
+      <line x1="28" y1={mapY(0, -1.35, 1.35)} x2="262" y2={mapY(0, -1.35, 1.35)} stroke="#393B40" stroke-width="1" />
+      <polyline points={sinPts} fill="none" stroke="#868A91" stroke-width="1.6" stroke-dasharray="4 3" />
+      <polyline points={predPts} fill="none" stroke="#6AAB73" stroke-width="2.5" />
+      <text x="145" y="139" text-anchor="middle" class="axis-txt" fill="#868A91">
+        Gray dashed: sin(x) · Green: MLP y_pred
+      </text>
     </svg>
-  {/if}
-</div>
+  </div>
+{/if}
 
 <style>
-  .cp-panel {
-    padding: 10px 14px 8px;
-    background: var(--pc-editor);
+  .curve-shell {
+    background: var(--pc-console);
     border-bottom: 1px solid var(--pc-border);
+    padding: 10px 14px 12px;
   }
 
-  .cp-head {
+  .curve-hdr {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+
+  .curve-title {
     font-size: 12px;
     font-weight: 600;
     color: var(--pc-text);
   }
 
-  .cp-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .cp-metrics {
+  .hinge-badge {
     font-family: var(--font-mono);
-    font-weight: 500;
-    color: var(--pc-muted);
+    font-size: 11px;
+    color: #2aacb8;
+    background: rgba(42, 172, 184, 0.12);
+    border: 1px solid rgba(42, 172, 184, 0.3);
+    padding: 2px 7px;
+    border-radius: 4px;
   }
 
-  .cp-btns {
+  .hinge-badge.muted {
+    color: #e5c07b;
+    background: rgba(229, 192, 123, 0.1);
+    border-color: rgba(229, 192, 123, 0.3);
+  }
+
+  .mlp-controls {
     display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+  }
+
+  .h-slider {
+    display: flex;
+    align-items: center;
     gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--pc-text);
   }
 
-  .pc-btn-green {
-    border: none;
-    background: var(--pc-green);
-    color: #fff;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 4px 10px;
-    border-radius: 5px;
-    cursor: pointer;
-  }
-
-  .pc-btn-green:hover {
-    background: var(--pc-green-hover);
-  }
-
-  .pc-btn {
+  .pc-mini-btn {
     border: 1px solid var(--pc-border);
     background: var(--pc-chrome);
     color: var(--pc-text);
-    font-size: 12px;
+    border-radius: 4px;
+    padding: 3px 9px;
+    font-size: 11.5px;
     font-weight: 600;
-    padding: 4px 10px;
-    border-radius: 5px;
     cursor: pointer;
   }
 
-  .cp-svg {
-    width: 100%;
-    height: auto;
-    display: block;
+  .pc-mini-btn.green {
+    background: var(--pc-green);
+    border-color: var(--pc-green);
+    color: #ffffff;
   }
 
-  .ax-txt {
+  .curve-svg {
+    width: 100%;
+    max-width: 420px;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+    background: var(--pc-editor);
+    border: 1px solid var(--pc-border);
+    border-radius: 6px;
+  }
+
+  .axis-txt {
     font-family: var(--font-mono);
-    font-size: 12px;
-    fill: var(--pc-muted);
+    font-size: 10px;
   }
 </style>
