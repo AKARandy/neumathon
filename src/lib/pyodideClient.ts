@@ -1,7 +1,11 @@
 // Shared singleton bridge to the Pyodide 314.x Web Worker.
-// Keeps one Python + NumPy runtime warm across every interactive code cell on the page.
 
-import { pyodideStatus } from './stores';
+export type PyodideStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export interface PyodideStatusState {
+  status: PyodideStatus;
+  message: string;
+}
 
 export interface PyRunResult {
   ok: boolean;
@@ -20,6 +24,19 @@ interface PendingJob {
 let worker: Worker | null = null;
 let jobCounter = 0;
 const pending = new Map<number, PendingJob>();
+const statusListeners = new Set<(state: PyodideStatusState) => void>();
+let currentStatus: PyodideStatusState = { status: 'idle', message: 'Python loads on first Run' };
+
+function emitStatus(next: PyodideStatusState) {
+  currentStatus = next;
+  for (const fn of statusListeners) fn(next);
+}
+
+export function onPyodideStatus(fn: (state: PyodideStatusState) => void): () => void {
+  statusListeners.add(fn);
+  fn(currentStatus);
+  return () => statusListeners.delete(fn);
+}
 
 function getWorkerUrl(): string {
   const base = import.meta.env.BASE_URL || '/';
@@ -34,7 +51,7 @@ function getWorker(): Worker {
   worker.onmessage = (event) => {
     const data = event.data;
     if (data.type === 'status') {
-      pyodideStatus.set({ status: data.status, message: data.message });
+      emitStatus({ status: data.status, message: data.message });
       return;
     }
     if (data.type === 'result') {
@@ -54,7 +71,7 @@ function getWorker(): Worker {
   };
   worker.onerror = (err) => {
     const msg = err.message || 'Python worker crashed';
-    pyodideStatus.set({ status: 'error', message: msg });
+    emitStatus({ status: 'error', message: msg });
     for (const [, job] of pending) {
       job.reject(new Error(msg));
     }
@@ -87,5 +104,5 @@ export function restartPythonWorker() {
     });
   }
   pending.clear();
-  pyodideStatus.set({ status: 'idle', message: 'Runtime reset (loads on next Run)' });
+  emitStatus({ status: 'idle', message: 'Runtime reset (loads on next Run)' });
 }
