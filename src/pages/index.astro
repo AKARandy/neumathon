@@ -1,16 +1,73 @@
 ---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import CorePath from '../content/core-path.mdx';
+import ThemeToggle from '../components/ThemeToggle.svelte';
+import MilestoneRail from '../components/MilestoneRail.svelte';
+import SideQuestDrawer from '../components/SideQuestDrawer.svelte';
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<BaseLayout>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#top" class="brand">
+        <span class="brand-mark" aria-hidden="true">N</span>
+        <span class="brand-name">Neumathon</span>
+        <span class="brand-tag">Neural Network · Math · Python</span>
+      </a>
+
+      <div class="header-actions">
+        <a href="#working-mlp" class="skip-link">Jump to MLP Lab</a>
+        <ThemeToggle client:load />
+      </div>
+    </div>
+  </header>
+
+  <MilestoneRail client:load />
+
+  <main id="top" class="page-wrap">
+    <header class="hero">
+      <h1>From 1 neuron to a working neural network, in 30 minutes.</h1>
+      <p class="hero-lead">
+        No heavy frameworks. No classes. No textbook detour through twenty activation functions.
+        Start with literally <code>y_pred = w * x</code>, understand <em>why</em> backprop, ReLU, bias, layers, and matrices exist, and watch straight lines fold themselves into <code>sin(x)</code>.
+      </p>
+
+      <div class="meta-strip">
+        <div class="meta-item">
+          <span class="meta-k">Prereqs</span>
+          <span class="meta-v">Basic Calculus + Basic Python</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-k">Libraries</span>
+          <span class="meta-v">Raw Python → <code>numpy</code> only</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-k">Core Run</span>
+          <span class="meta-v">~30 min (details in Side Quests)</span>
+        </div>
+      </div>
+
+      <div class="var-glossary" aria-label="Locked variable colors">
+        <span class="glossary-label">Same variables all the way down:</span>
+        <span class="g-pill"><code class="v-x">x / X</code> input</span>
+        <span class="g-pill"><code class="v-w">w / W</code> weight</span>
+        <span class="g-pill"><code class="v-b">b</code> bias</span>
+        <span class="g-pill"><code class="v-y">y_pred</code> output</span>
+        <span class="g-pill"><code class="v-loss">loss / dw</code> error & slope</span>
+      </div>
+    </header>
+
+    <article class="prose">
+      <CorePath />
+    </article>
+
+    <footer class="site-footer">
+      <p>
+        <strong>Neumathon</strong> — built with Astro 7, Svelte 5, build-time KaTeX, and Pyodide 314 (CPython 3.14 in your browser).
+        Companion scripts live in <code>python/01_one_neuron.py</code> → <code>python/07_working_mlp_sin.py</code>.
+      </p>
+    </footer>
+  </main>
+
+  <SideQuestDrawer client:load />
+</BaseLayout>

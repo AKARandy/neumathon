@@ -1,43 +1,42 @@
-# Astro Starter Kit: Minimal
+# Neumathon — Neural Network Math & Python
 
-```sh
-npm create astro@latest -- --template minimal
+A zero-fluff, ~30-minute interactive guide to how neural networks actually work — starting from literally **1 input, 1 neuron, 1 output** (`y_pred = w * x`) in raw Python, and building step-by-step to a working NumPy MLP that folds straight ReLU lines into `sin(x)`.
+
+## Philosophy
+
+- **Zero black boxes, zero classes:** Early steps use zero imports and zero functions; the second half introduces only tiny helpers (`relu`, `forward`) and plain `numpy`.
+- **One continuous Core Path (~30 min):** Emphasize *how* it works (random nudging → why backprop/derivatives work → ReLU → why bias exists → more neurons & layers → why matrices → working MLP). Extra details live in optional **Side Quests**.
+- **Consistent variable glossary:** `x`, `y_true`, `w`, `b`, `z`, `a`, `y_pred`, `loss`, `lr`, `dw`, `db` → `X`, `W1`, `b1`, `W2`, `b2` stay locked across prose, math, visuals, and code.
+- **Easy copy editing:** All Core Path prose lives in [`src/content/core-path.mdx`](src/content/core-path.mdx), and all 4 Side Quests live in [`src/data/sideQuests.ts`](src/data/sideQuests.ts).
+
+## Stack (Dec 2026)
+
+- **Astro 7 + MDX** — static HTML + build-time KaTeX math (`0 KB` JS for prose)
+- **Svelte 5 (Runes)** — lazy-hydrated 60fps interactive visualizers (`client:visible`)
+- **Pyodide 314.x (Web Worker)** — lazy-loaded CPython 3.14 + NumPy running entirely in the browser
+- **GitHub Pages** — ready-to-deploy static build + [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)
+
+## Running Locally
+
+### Web App
+```bash
+npm install
+npm run dev
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+### Companion Python Scripts (`python/`)
+Every milestone has a standalone verified script:
+- `python/01_one_neuron.py`
+- `python/02_random_nudge.py`
+- `python/03_backprop_one_neuron.py`
+- `python/04_relu_and_bias.py`
+- `python/05_more_neurons_and_layers.py`
+- `python/06_why_matrices.py`
+- `python/07_working_mlp_sin.py`
 
-## 🚀 Project Structure
-
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
+Verify all scripts with `pytest`:
+```bash
+python3 -m venv .venv
+.venv/bin/pip install numpy pytest
+.venv/bin/pytest python/test_scripts.py -v
 ```
-
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
-
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
-
-Any static assets, like images, can be placed in the `public/` directory.
-
-## 🧞 Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
