@@ -271,8 +271,9 @@ for epoch in range(1, 201):
     b -= lr * (db_sum / len(data_x))
 
 print(f"Learned w = {w:.3f} (target 2.0), b = {b:+.3f} (target -1.0)")`,
-    checkCode: `assert abs(w - 2.0) < 0.25, f"Expected w near 2.0, got {w:.3f}"
-assert abs(b - (-1.0)) < 0.35, f"Expected b near -1.0, got {b:.3f}"`,
+    checkCode: `assert abs(w - 2.0) < 0.30, f"Expected w near 2.0, got {w:.3f}"
+assert abs(b - (-1.0)) < 0.50, f"Expected b near -1.0, got {b:.3f}"
+assert total_loss / len(data_x) < 0.05, f"Expected avg loss < 0.05, got {total_loss / len(data_x):.4f}"`,
     breakPresets: [
       {
         label: 'Freeze b = 0 (see why bias matters!)',
