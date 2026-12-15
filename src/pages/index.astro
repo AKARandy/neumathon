@@ -1,11 +1,26 @@
+---
+import '../styles/pycharm.css';
+import Workbench from '../components/Workbench.svelte';
+---
+
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Neumathon</title>
+    <title>Neumathon — Neural Network Math & Python</title>
+    <meta
+      name="description"
+      content="Code-first interactive neural network workbench: start empty with 1 neuron in raw Python and watch your network build itself live all the way to a NumPy MLP fitting sin(x)."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <h1>Neumathon</h1>
+    <Workbench client:load />
   </body>
 </html>

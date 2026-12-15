@@ -7,6 +7,44 @@ let pyodide = null;
 let loadingPromise = null;
 let numpyLoaded = false;
 
+const SNAPSHOT_HELPER = `
+import json as _nm_json
+import math as _nm_math
+
+def _nm_extract_snapshot(ns):
+    scalar_keys = (
+        'x', 'w', 'b', 'output', 'y_pred', 'y_true', 'loss',
+        'dw', 'db', 'dloss_dy', 'lr', 'H',
+        'w1', 'b1', 'w2', 'b2', 'v1', 'v2', 'b_out', 'a1', 'a2', 'z', 'accepted'
+    )
+    array_keys = ('X', 'y_true', 'y_pred', 'pred', 'z1', 'W1', 'b1', 'W2', 'b2', 'data_x')
+    out = {}
+    try:
+        for k in scalar_keys:
+            if k in ns:
+                v = ns[k]
+                if hasattr(v, 'item') and getattr(v, 'size', 2) == 1:
+                    v = v.item()
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if _nm_math.isfinite(float(v)):
+                        out[k] = float(v)
+        arrays = {}
+        for k in array_keys:
+            if k in ns:
+                v = ns[k]
+                if hasattr(v, 'tolist'):
+                    size = getattr(v, 'size', 0)
+                    if size <= 128:
+                        arrays[k] = v.tolist()
+                elif isinstance(v, (list, tuple)) and len(v) <= 128:
+                    arrays[k] = list(v)
+        if arrays:
+            out['_arrays'] = arrays
+    except Exception:
+        pass
+    return _nm_json.dumps(out)
+`;
+
 async function ensurePyodide() {
   if (pyodide) return pyodide;
   if (!loadingPromise) {
@@ -14,6 +52,7 @@ async function ensurePyodide() {
     loadingPromise = (async () => {
       const mod = await import(`${PYODIDE_BASE}pyodide.mjs`);
       const instance = await mod.loadPyodide({ indexURL: PYODIDE_BASE });
+      await instance.runPythonAsync(SNAPSHOT_HELPER);
       pyodide = instance;
       self.postMessage({ type: 'status', status: 'ready', message: 'Python 3.14 ready' });
       return instance;
@@ -55,6 +94,16 @@ self.onmessage = async (event) => {
     try {
       await py.runPythonAsync(code, { globals: namespace });
 
+      let snapshot = null;
+      try {
+        const extractor = py.globals.get('_nm_extract_snapshot');
+        const jsonStr = extractor(namespace);
+        snapshot = JSON.parse(jsonStr);
+        if (extractor && typeof extractor.destroy === 'function') extractor.destroy();
+      } catch {
+        snapshot = null;
+      }
+
       let checkPassed = null;
       let checkMessage = '';
       if (checkCode) {
@@ -80,6 +129,7 @@ self.onmessage = async (event) => {
         elapsedMs,
         checkPassed,
         checkMessage,
+        snapshot,
       });
     } finally {
       namespace.destroy();
@@ -94,6 +144,7 @@ self.onmessage = async (event) => {
       elapsedMs: 0,
       checkPassed: null,
       checkMessage: '',
+      snapshot: null,
     });
   }
 };
